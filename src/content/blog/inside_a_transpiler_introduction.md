@@ -47,6 +47,8 @@ RETURN
 5. **Labels as jump targets:** `PRINT.TOTAL:` is not a function with its own scope; it is merely an address marker in the program.
 6. **String-number coercion:** The string `"0"` is implicitly coerced to a number to perform addition.
 
+Because Java is a statically typed language, the transpiler must bridge the divide between UniBasic's dynamic variables and Java's rigid type system. While our target runtime provides an impedance-matching value box (`UnibasicValue`) for dynamic string-number duality, certain constructs require exact static types (such as dimensioned arrays and command execution results). To bridge this divide, the transpiler performs whole-program **type binding and cross-program type propagation**, constructing per-program symbol tables and propagating types across subroutine call boundaries until reaching a stable fixpoint.
+
 ### The Mission: Transpiling 14,000+ Files
 
 Our target was not a toy demo. We were tasked with transpiling **more than 14,000 legacy source files** into clean, compilable Java.
@@ -156,10 +158,10 @@ This series pulls back the curtain on how we designed and built this transpiler.
 Here is what is planned for this series:
 
 1. **[Transpiler Architecture](/en/blog/transpiler_architecture/):** A tour of the 7-stage transpilation pipeline that converts legacy UniBasic into structured Java 21: from filesystem discovery and Pratt parsing to cross-program semantic analysis, AST lowering with composable transformer rules, and template emission.
-2. **[Foundations of an Industrial Transpiler](/en/blog/foundations_of_an_industrial_transpiler/):** The core architectural pillars that prevent a large-scale transpiler from collapsing under complexity: two-tier AST decoupling (`source.ast` vs `target.ast`), the dumb emitter philosophy, candidate decoupling, and multi-pass micro-rewriters.
-3. **[The Target Runtime for Transpiled Code](/en/blog/building_the_target_runtime/):** Why generated code requires a dedicated target runtime to emulate legacy dynamic semantics: dynamic string-number duality (`UnibasicValue`), multi-value dynamic arrays, pass-by-reference cells, and candidate decoupling for contract-first stub generation.
-4. **Multi-Pass AST Rewriting: SEMA and Fact Promotion:** Traversing and rewriting syntax trees across whole-program compilation units using recursive statement rewriters, lexical scope reconstruction, and symbol registries.
-5. **Handling the Unhandleable: Eliminating GOTOs:** Transforming tangled, arbitrary procedural jump patterns into structured loops, continues, breaks, and state machines across 13 AST restructuring passes.
+2. **[Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/multi_pass_ast_rewriting_sema_and_fact_promotion/):** Traversing and rewriting syntax trees across whole-program compilation units using recursive statement rewriters, per-program symbol tables, cross-program type binding and propagation, lexical scope reconstruction, and enterprise heap optimization.
+3. **Handling the Unhandleable: Eliminating GOTOs:** Transforming tangled, arbitrary procedural jump patterns into structured loops, continues, breaks, and state machines across 13 AST restructuring passes.
+4. **[Foundations of an Industrial Transpiler](/en/blog/foundations_of_an_industrial_transpiler/):** The core architectural pillars that prevent a large-scale transpiler from collapsing under complexity: two-tier AST decoupling (`source.ast` vs `target.ast`), the dumb emitter philosophy, candidate decoupling, and multi-pass micro-rewriters.
+5. **[The Target Runtime for Transpiled Code](/en/blog/building_the_target_runtime/):** Why generated code requires a dedicated target runtime to emulate legacy dynamic semantics: dynamic string-number duality (`UnibasicValue`), multi-value dynamic arrays, pass-by-reference cells, and candidate decoupling for contract-first stub generation.
 6. **[Observability in Transpilers: Parser Tracing](/en/blog/observability_in_transpilers_parser_tracing/):** Demystifying parser failures in complex, undocumented grammars by treating syntax trees like distributed tracing spans, with nested span hierarchies and deterministic diagnostic reporting.
 7. **[Transpiling at Enterprise Scale](/en/blog/transpiling_at_enterprise_scale/):** How our clean transpiler architecture absorbed messy enterprise realities across 14,000 files: handling extensionless filesystems, ghost dependencies, domain-driven identifier preservation, overcoming JVM 64 KB bytecode ceilings with `LongClassSplitter`, and scaffolding multi-module Gradle builds.
 
