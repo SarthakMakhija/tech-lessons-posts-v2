@@ -846,10 +846,10 @@ By uniting the transpiler's module layout emission with the shell's `assemble` c
 This concludes our seven-part journey into building an industrial-grade transpiler:
 
 1. **[Transpiler Architecture](/en/blog/transpiler_architecture/):** The seven-stage pipeline converting legacy MultiValue UniBasic to idiomatic Java 21.
-2. **[Foundations of an Industrial Transpiler](/en/blog/foundations_of_an_industrial_transpiler/):** Engineering discipline, dumb emitters, and decoupled target runtimes.
-3. **[The Target Runtime for Transpiled Code](/en/blog/building_the_target_runtime/):** Emulating dynamic string-number duality, pass-by-reference cells, and candidate decoupling.
-4. **Multi-Pass AST Rewriting: SEMA and Fact Promotion:** Traversing and reshaping syntax trees across language boundaries.
-5. **Handling the Unhandleable: Eliminating GOTOs:** Decompiling unstructured procedural spaghetti jumps into structured loops.
+2. **[Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/multi_pass_ast_rewriting_sema_and_fact_promotion/):** Traversing and reshaping syntax trees across language boundaries using immutable trees, SEMA, and Fact Promotion.
+3. **Handling the Unhandleable: Eliminating GOTOs:** Decompiling unstructured procedural spaghetti jumps into structured loops.
+4. **[Foundations of an Industrial Transpiler](/en/blog/foundations_of_an_industrial_transpiler/):** Engineering discipline, dumb emitters, and decoupled target runtimes.
+5. **[The Target Runtime for Transpiled Code](/en/blog/building_the_target_runtime/):** Emulating dynamic string-number duality, pass-by-reference cells, and candidate decoupling.
 6. **[Observability in Transpilers: Parser Tracing](/en/blog/observability_in_transpilers_parser_tracing/):** Turning parser debugging into a deterministic science with span-based tracing.
 7. **[Transpiling at Enterprise Scale](/en/blog/transpiling_at_enterprise_scale/):** Absorbing messy filesystems, ghost dependencies, JVM bytecode limits, and domain preservation across 14,000 files.
 

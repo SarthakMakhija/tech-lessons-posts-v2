@@ -124,7 +124,7 @@ In UniBasic, loops begin with the `LOOP` keyword and must conclude with `REPEAT`
 
 On line 4, the developer mistakenly wrote `END` instead of `REPEAT`.
 
-Here is how our parser processes this program using the architecture introduced in the previous article ([Foundations of an Industrial Transpiler](/en/blog/foundations_of_an_industrial_transpiler/#12-composable-statement-dispatch-parsers--transformers)):
+Here is how our parser processes this program using the architecture introduced in [Part 4: Foundations of an Industrial Transpiler](/en/blog/foundations_of_an_industrial_transpiler/#12-composable-statement-dispatch-parsers--transformers):
 
 Recall that `StatementParser` dispatches statements modularly via `StatementParserRegistry`:
 * It inspects the token type at the cursor and queries the registry.

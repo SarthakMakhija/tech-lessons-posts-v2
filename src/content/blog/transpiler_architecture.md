@@ -1856,6 +1856,6 @@ Building a production-grade transpiler capable of converting millions of lines o
 
 ### What Is Next in the Series?
 
-Now that we have explored the high-level architecture of the transpiler pipeline, the next article examines the engineering discipline required to keep a codebase of this scale maintainable.
+Now that we have explored the end-to-end architecture of the transpiler pipeline, the next article takes a deep dive into the engine room of tree transformations:
 
-Continue reading with [Inside a Transpiler (Part 2): Foundations of an Industrial Transpiler](/en/blog/foundations_of_an_industrial_transpiler/), where we explore the bedrock architectural patterns: two-tier ASTs, dumb emitters, decoupled runtimes, and multi-pass micro-rewriters.
+Continue reading with [Inside a Transpiler (Part 2): Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/multi_pass_ast_rewriting_sema_and_fact_promotion/), where we explore how immutable ASTs, structural sharing, SEMA, and Fact Promotion bridge legacy procedural semantics and modern JVM constraints.
