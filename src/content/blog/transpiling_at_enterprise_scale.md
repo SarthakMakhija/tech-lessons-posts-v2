@@ -896,6 +896,17 @@ To systematically uncover silent logical bugs at 14,000-file scale before end-to
 
 For example, consider **repeated `DIM` declarations clearing arrays**: in UniBasic, re-executing `DIM ARR(n)` inside a `GOSUB` label preserves any existing elements stored in the array. Naively emitting `this.arr = new UnibasicValue[n];` erased all previously stored elements on subsequent visits, silently breaking downstream lookups while compiling cleanly. Once flagged by our hazard scan, we fixed the root cause in the Transformer by lowering `DIM` declarations to `UnibasicArrayRuntime.createOrResizeOneDimensional` and `createOrResizeTwoDimensional`, ensuring existing elements survive whenever an array is re-dimensioned.
 
+#### 4. Does this architecture only apply to UniBasic to Java, or does it generalize to migrations like COBOL to Java?
+
+This blueprint is not specific to UniBasic. Almost every enterprise legacy migration (especially **COBOL to Java**, RPG to Java, or PL/SQL to Java) runs into the exact same structural problems:
+
+* **Textual Inclusion Before Parsing:** UniBasic `$INCLUDE` fragments mirror COBOL `COPY` books (`COPYBOOK`s): files cannot be understood in isolation until shared declarations are inlined into each compilation unit.
+* **Unstructured Jumps and Fall-Through Execution:** UniBasic `GOTO`, `GOSUB`, and falling from one label into the next closely resemble COBOL `GO TO` and `PERFORM` sections that fall through `PROCEDURE DIVISION` paragraphs.
+* **Positional Shared Memory and Pass-by-Reference State:** Global `COMMON` blocks and pass-by-reference subroutine arguments map directly to COBOL `LINKAGE SECTION` records, fixed-layout data blocks, and `CALL ... USING BY REFERENCE`.
+* **Target JVM Ceilings and Cryptic Identifiers:** Large legacy batch programs exceed the JVM 64 KB method bytecode limit regardless of source syntax, and 1980s short variable names require a translation mapping like `DomainRegistry`.
+
+Because our pipeline strictly separates **Source AST** analysis (SEMA) from **Target AST** adaptation (Fact Promotion) and keeps generated code coupled only to a clean target runtime library, swapping the front end (Discovery, Lexer, Parser, and SEMA) allows the same architecture, Fact Promotion passes, multi-module `shell` packaging, and semantic hazard scans to drive migrations like **COBOL to Java**.
+
 ---
 
 ### Series Epilogue
@@ -904,7 +915,7 @@ This concludes our seven-part journey into building an industrial-grade transpil
 
 1. **[Transpiler Architecture](/en/blog/transpiler_architecture/):** The seven-stage pipeline converting legacy MultiValue UniBasic to idiomatic Java 21.
 2. **[Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/multi_pass_ast_rewriting_sema_and_fact_promotion/):** Traversing and reshaping syntax trees across language boundaries using immutable trees, SEMA, and Fact Promotion.
-3. **Handling the Unhandleable: Eliminating GOTOs:** Decompiling unstructured procedural spaghetti jumps into structured loops.
+3. **[Handling the Unhandleable: Eliminating GOTOs](/en/blog/handling_the_unhandleable_eliminating_gotos/):** Converting unstructured procedural jump patterns into structured loops, continues, labelled breaks, calls, and isolated state machines.
 4. **[Foundations of an Industrial Transpiler](/en/blog/foundations_of_an_industrial_transpiler/):** Engineering discipline, dumb emitters, and decoupled target runtimes.
 5. **[The Target Runtime for Transpiled Code](/en/blog/building_the_target_runtime/):** Emulating dynamic string-number duality, pass-by-reference cells, and candidate decoupling.
 6. **[Observability in Transpilers: Parser Tracing](/en/blog/observability_in_transpilers_parser_tracing/):** Turning parser debugging into a deterministic science with span-based tracing.
