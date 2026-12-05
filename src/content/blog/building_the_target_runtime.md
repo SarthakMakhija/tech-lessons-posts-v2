@@ -121,7 +121,7 @@ The transpiler does not inspect subsequent lines to deduce what types are passed
 The emitted Java method signature is immediately deterministic:
 
 ```java
-public static void processOrder(UnibasicValue[] inventory, UnibasicValue orderId, UnibasicValue status)
+public void processOrder(UnibasicValue[] inventory, UnibasicValue orderId, UnibasicValue status)
 ```
 
 The complete matrix of anchors is compact and exhaustive:

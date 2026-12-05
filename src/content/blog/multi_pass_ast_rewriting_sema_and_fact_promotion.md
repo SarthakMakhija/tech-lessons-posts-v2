@@ -632,7 +632,7 @@ The caller never observes the mutation:
 ```java
 // Caller code
 var customer = UnibasicValue.empty();
-loadCustomer(customer);
+LoadCustomer.newInstance().loadCustomer(customer);
 
 // customer is STILL empty!
 ```
@@ -685,7 +685,7 @@ public class ParameterAssignmentRewriter implements StatementRewriteVisitor {
                 classStatement.className(),
                 classStatement.fieldDeclarations(),
                 rewrittenMethods
-        ).withSyntheticMethods(classStatement.syntheticMethods());
+        );
     }
 
     private Statement.Method rewriteMethod(Statement.Method method) {
