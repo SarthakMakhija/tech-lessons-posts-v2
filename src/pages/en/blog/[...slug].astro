@@ -86,11 +86,18 @@ const lsmPromoSlugs = new Set([
 ]);
 
 const showLsmPromo = lsmPromoSlugs.has(post.slug);
+const wordCount = post.body ? post.body.trim().split(/\s+/).length : 0;
+const readingMinutes = Math.max(1, Math.round(wordCount / 220));
 ---
 
 <Layout
     title={post.data.title}
     description={post.data.description || post.data.title}
+    image={post.data.heroImage}
+    type="article"
+    pubDate={post.data.pubDate}
+    author={post.data.author}
+    tags={post.data.tags}
 >
     <article class="max-w-[1280px] mx-auto min-w-0">
         <div class="lg:grid lg:grid-cols-[1fr_240px] lg:gap-12 items-start">
@@ -103,9 +110,11 @@ const showLsmPromo = lsmPromoSlugs.has(post.slug);
                         {post.data.title}
                     </h1>
                     <div
-                        class="flex items-center gap-4 text-[16px] text-zinc-500 mb-8 border-b border-zinc-100 pb-8"
+                        class="flex flex-wrap items-center gap-3 text-[16px] text-zinc-500 mb-8 border-b border-zinc-100 pb-8"
                     >
                         <FormattedDate date={post.data.pubDate} />
+                        <span>·</span>
+                        <span>{readingMinutes} min read</span>
                         <span>/</span>
                         <span>{post.data.tags?.join(", ") || "Article"}</span>
                     </div>

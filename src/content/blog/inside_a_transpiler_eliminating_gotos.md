@@ -1,10 +1,10 @@
 ---
 author: "Sarthak Makhija"
 title: "Inside a Transpiler (Part 3): Handling the Unhandleable: Eliminating GOTOs"
-description: "Why one Java shape could not fit every GOTO, and how 14 ordered SEMA passes remove all GOTOs before code generation."
+description: "Why one Java shape could not fit every GOTO, and how 14 ordered SEMA passes transform GOTOs into loops, continues, breaks, and state machines."
 pubDate: "2026-11-24"
 weight: 1
-tags: ["Compilers", "Transpiler", "AST", "Architecture", "Java"]
+tags: ["Compilers", "Transpiler", "AST", "Control Flow", "Java"]
 draft: false
 caption: "Inside a Transpiler (Part 3): Handling the Unhandleable: Eliminating GOTOs"
 ---
@@ -23,9 +23,13 @@ Java does not allow jumping with `goto`. Worse, UniBasic labels behave nothing l
 
 Removing every `GOTO` safely without changing what the program does at runtime was the hardest problem in the entire transpiler.
 
+<div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600">
+  <strong class="text-zinc-900">Part 3 of 7</strong> · <a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a> · Previous: <a href="/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/" class="underline text-zinc-800 hover:text-black">Part 2 (SEMA and Fact Promotion)</a>
+</div>
+
 ---
 
-### Real `GOTO` Patterns Found in the Codebase
+## Real `GOTO` Patterns Found in the Codebase
 
 Before writing any rewrite passes, we looked at how `GOTO` was actually used across the UniBasic files.
 
@@ -33,7 +37,7 @@ We used **Claude** to scan and group every `GOTO` and label across the repositor
 
 Instead, we found more than 10 distinct patterns of `GOTO` usage across the codebase. Below are four common ones:
 
-#### Pattern 1: Retry (`GOTO` Jumping Back to Its Own Label)
+### Pattern 1: Retry (`GOTO` Jumping Back to Its Own Label)
 This is a **hand-written retry loop** without a `WHILE` or `LOOP` keyword. `READ ... ELSE` tries to fetch record `ORDER.ID` from `ORDERS.FILE`; when the lookup fails, execution enters the `ELSE` block, increments `ORDER.ID`, and jumps back to `READ.ORDER` to try again:
 
 ```basic
@@ -45,7 +49,7 @@ READ.ORDER:
 RETURN
 ```
 
-#### Pattern 2: Skipping to the Next Loop Iteration (Label Before `NEXT` or `REPEAT`)
+### Pattern 2: Skipping to the Next Loop Iteration (Label Before `NEXT` or `REPEAT`)
 Because older MultiValue dialects had no `CONTINUE` keyword, developers placed a numbered label like `30` directly on the closing `NEXT` (or `REPEAT`) line and jumped to it to skip the rest of the current iteration. Here, `PAYMENTS<PAYMENT>` reads an entry from a delimited list, and **when it is empty, `GOTO 30` skips the addition and moves straight to the next `PAYMENT`**:
 
 ```basic
@@ -55,7 +59,7 @@ FOR PAYMENT = 1 TO 12
 30 NEXT PAYMENT
 ```
 
-#### Pattern 3: Skipping Ahead Inside a Loop
+### Pattern 3: Skipping Ahead Inside a Loop
 Unlike Pattern 2, `GOTO SKIP.TAX` stays inside the current loop iteration instead of jumping straight to `NEXT`. When an order ID is missing, it skips the tax calculation line so `TAX.TOTAL` is not updated, yet it still executes the status assignment at `SKIP.TAX:` before the loop advances:
 
 ```basic
@@ -67,7 +71,7 @@ SKIP.TAX:
 NEXT ORDER.IDX
 ```
 
-#### Pattern 4: Mutual `GOTO` Cycles
+### Pattern 4: Mutual `GOTO` Cycles
 Here, there is no `FOR` or `LOOP` keyword at all. `READNEXT` pulls the next record ID from an active query cursor (and executes `RETURN` when the cursor is empty), while `READ.NEXT.BATCH` and `COUNT.BATCH` bounce back and forth via `GOTO` to **build a loop purely out of labels**:
 
 ```basic
@@ -81,7 +85,7 @@ COUNT.BATCH:
 
 ---
 
-### The Crucial Realization: One Target Shape Does Not Fit All
+## The Crucial Realization: One Target Shape Does Not Fit All
 
 After studying these patterns with Claude, we hit a key realization:
 
@@ -122,11 +126,11 @@ So we chose a different path. We finalized **distinct Java shapes** matched to e
 
 ---
 
-### Target Java Shapes: Three Examples Side by Side
+## Target Java Shapes: Three Examples Side by Side
 
 To see why matching the Java shape to the pattern matters, look at three `GOTO` examples in UniBasic and the Java shapes they become.
 
-#### Example 1: `GOTO` Calling Its Own Label (Retry Loop)
+### Example 1: `GOTO` Calling Its Own Label (Retry Loop)
 
 Here is a subroutine that retries reading an order record when a key lookup misses:
 
@@ -164,7 +168,7 @@ private void readOrder() {
 
 Each failed read increments `orderId` and runs `continue;` without growing the call stack. Once the read succeeds, the loop hits `return;` and exits.
 
-#### Example 2: `GOTO` to a Label Before `NEXT` (Loop `continue`)
+### Example 2: `GOTO` to a Label Before `NEXT` (Loop `continue`)
 
 Now compare that with a common pattern inside loops: jumping to a label placed right on the closing `NEXT` line (or right before `REPEAT`):
 
@@ -194,7 +198,7 @@ for (payment = UnibasicValue.from(1);
 
 Label `30` disappears completely, and `GOTO 30` turns into a normal Java `continue;` inside the `for` loop. There are no extra methods, no state flags, and the loop reads like hand-written Java.
 
-#### Example 3: Forward `GOTO` Inside a Loop (Java Labelled Block)
+### Example 3: Forward `GOTO` Inside a Loop (Java Labelled Block)
 
 Compare Example 2 with a forward jump that skips only *part* of a loop body (like Pattern 3 above):
 
@@ -226,7 +230,7 @@ When `orderIds` is empty at `orderIdx`, `break skipTax;` jumps directly to the c
 
 ---
 
-### The 14 Ordered Passes of `GotoAnalyser`
+## The 14 Ordered Passes of `GotoAnalyser`
 
 Turning raw UniBasic jumps into these clean Java shapes cannot be done safely in a single pass. Just like the rest of SEMA and Fact Promotion, **`GotoAnalyser`** breaks the job into **14 small, ordered Source AST passes**, running from the narrowest local jumps up to whole-program label graphs:
 
@@ -264,13 +268,13 @@ The order matters at every step. Once Phase 2 (**Loop Rewriting**) finishes, **n
 
 ---
 
-### Spotlight: Inside `SelfGotoLoopRewriter`
+## Spotlight: Inside `SelfGotoLoopRewriter`
 
 To see how one of these passes actually works, let us build **`SelfGotoLoopRewriter`** piece by piece. Its goal is to find any label that jumps back to itself (like `READ.ORDER` jumping to `READ.ORDER`), rewrite those self-jumps into `CONTINUE`, and wrap the body in a `while (true)` loop (`Statement.Loop.Bare`).
 
 Keep in mind that **`SelfGotoLoopRewriter` is nearly the simplest pass in `GotoAnalyser`**, yet building it up step by step shows how small AST visitors fit together cleanly.
 
-#### 1. Finding Self-Jumps (`SelfGotoFinder`)
+### 1. Finding Self-Jumps (`SelfGotoFinder`)
 
 First, we need to know whether a label actually contains a `GOTO` targeting itself. `SelfGotoFinder` walks every statement inside a label's body and flips `found = true` if any `Statement.Goto` points back to `this.label`:
 
@@ -295,7 +299,7 @@ private static final class SelfGotoFinder implements RecursiveStatementVisitor {
 }
 ```
 
-#### 2. Turning Matching `GOTO`s Into `CONTINUE` (`SelfGotoToContinue`)
+### 2. Turning Matching `GOTO`s Into `CONTINUE` (`SelfGotoToContinue`)
 
 Once we know a label jumps back to itself, **`SelfGotoToContinue`** walks the body and replaces every matching `GOTO` with `Statement.Continue`.
 
@@ -331,7 +335,7 @@ private static final class SelfGotoToContinue implements RecursiveStatementRewri
 }
 ```
 
-#### 3. Tracking External Jumps (`JumpedToLabelCollector`)
+### 3. Tracking External Jumps (`JumpedToLabelCollector`)
 
 Before wrapping a label in a new loop, we also need to know which labels across the program are jumped to from *outside* their own body. Why? Phase 3 (**Nested Lifting**) lifts nested block labels out to the top level, and it never looks inside loops. If a retry label wraps a nested label that external code jumps to, putting a loop around it would hide that nested label.
 
@@ -366,7 +370,7 @@ private static final class JumpedToLabelCollector implements RecursiveStatementV
 }
 ```
 
-#### 4. Putting It Together in `SelfGotoLoopRewriter`
+### 4. Putting It Together in `SelfGotoLoopRewriter`
 
 Now look at how `SelfGotoLoopRewriter` wires these pieces together. First it collects `jumpedToLabels`, rewrites any nested labels inside a body bottom-up (`this.rewriteBody(...)`), checks whether the label should be wrapped, runs `SelfGotoToContinue`, adds `EXIT` (`break;`) only if control can reach the end (`ReachesEnd.of(loopBody)`), and returns the new `Statement.Loop.Bare`.
 
@@ -414,7 +418,7 @@ And remember, **`SelfGotoLoopRewriter` is one of the simplest passes in `GotoAna
 
 ---
 
-### The Pipeline Guarantee: No `GOTO` Ever Reaches the Transformer
+## The Pipeline Guarantee: No `GOTO` Ever Reaches the Transformer
 
 The biggest rule enforced by `GotoAnalyser` sits right at the boundary between **Stage 4 (SEMA)** and **Stage 5 (The Transformer)**:
 
@@ -451,7 +455,7 @@ That strict boundary keeps the Transformer, Fact Promotion, and the Emitter clea
 
 ---
 
-### Summary
+## Summary
 
 At first, migrating thousands of legacy files full of `GOTO`s to Java looks impossible. Breaking the problem down made it straightforward:
 

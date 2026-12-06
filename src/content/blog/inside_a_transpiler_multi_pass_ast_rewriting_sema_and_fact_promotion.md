@@ -1,10 +1,10 @@
 ---
 author: "Sarthak Makhija"
 title: "Inside a Transpiler (Part 2): Multi-Pass AST Rewriting: SEMA and Fact Promotion"
-description: "How multi-pass immutable AST rewriting bridges legacy procedural semantics and modern JVM constraints across Source and Target domains."
+description: "How multi-pass immutable AST rewriting in Java bridges legacy procedural semantics and JVM constraints across SEMA and Fact Promotion."
 pubDate: "2026-11-24"
 weight: 2
-tags: ["Compilers", "Transpiler", "AST", "Architecture", "Java"]
+tags: ["Compilers", "Transpiler", "AST", "Architecture", "Java", "JVM"]
 draft: false
 caption: "Inside a Transpiler (Part 2): Multi-Pass AST Rewriting: SEMA and Fact Promotion"
 ---
@@ -25,7 +25,7 @@ In this article, we will examine how our Abstract Syntax Tree is modeled in Java
 
 ---
 
-### Modeling the Abstract Syntax Tree in Java 21
+## Modeling the Abstract Syntax Tree in Java 21
 
 Modern Java provides language features that make writing an industrial transpiler remarkably clean: **sealed interfaces**, **records**, and **pattern matching**.
 
@@ -78,7 +78,7 @@ This structure provides two immense engineering advantages:
 
 ---
 
-### Why Heap-Allocated Nodes Instead of a Cache-Aligned AST?
+## Why Heap-Allocated Nodes Instead of a Cache-Aligned AST?
 
 In systems programming and high-performance compiler design (such as production C++, Rust, or Zig compilers), engineers often favor **Data-Oriented Design (DoD)**. Rather than creating pointer-rich polymorphic node graphs on the heap, data-oriented compilers store syntax trees in flat, contiguous memory buffers, arena allocators, or index-based node pools. 
 
@@ -110,7 +110,7 @@ When modernizing an enterprise codebase, human cognitive bandwidth and engineeri
 
 ---
 
-### Why an Immutable AST? The Architecture of Tree Safety
+## Why an Immutable AST? The Architecture of Tree Safety
 
 A fundamental principle of our transpiler is that :h[**every AST node is strictly immutable**].
 
@@ -165,14 +165,14 @@ Why take on the discipline of immutability in an AST that undergoes dozens of tr
   </div>
 </div>
 
-#### 1. Preventing Tree Corruption and Traversal Side Effects
+### 1. Preventing Tree Corruption and Traversal Side Effects
 In a mutable AST, passes modify nodes in place using setters. In single-threaded visitor pipelines, this introduces two classic failure modes:
 * **Mutation during iteration:** When a rewrite pass needs to hoist, replace, or insert statements into a block, modifying a child list in place while the visitor iterates through it causes skipped elements, index-shifting bugs, or `ConcurrentModificationException`.
 * **Corrupted trees on partial failure:** If a pass encounters an unexpected edge case and throws an exception halfway through rewriting a 500-line routine, the AST is left half-mutated, making error recovery or debugging impossible.
 
 With immutable nodes, a pass never mutates existing structures. It transforms an input statement list into a fresh output list via stream mappings, keeping traversals side-effect free.
 
-#### 2. Deterministic Testing and Snapshotting
+### 2. Deterministic Testing and Snapshotting
 With immutable trees, every pass functions as a pure transformation:
 
 ```java
@@ -181,7 +181,7 @@ UnibasicProgram rewritten = pass.visit(program);
 
 This makes testing straightforward. Unit tests construct an input AST, invoke the rewriter, and assert against the resulting AST. You can capture snapshots before and after any pass in the pipeline, allowing you to diff the tree at any stage to see exactly how a pass altered the program.
 
-#### 3. The Trade-Off: Higher Heap Allocation
+### 3. The Trade-Off: Higher Heap Allocation
 Because our AST is immutable, each pass reconstructs the program with new statement lists and updated nodes rather than modifying existing objects in place. This naturally generates higher heap allocations and creates short-lived ephemeral objects across passes.
 
 This allocation behavior is most visible in our recursive traversal interface:
@@ -218,7 +218,7 @@ Because our AST nodes are strictly immutable, sharing node instances across diff
 
 ---
 
-### SEMA vs. Fact Promotion: Two Domains, Two Purposes
+## SEMA vs. Fact Promotion: Two Domains, Two Purposes
 
 Our pipeline runs two major rewriting suites: **SEMA** (17 passes) and **Fact Promotion** (16 passes). Why do we need two separate suites instead of one unified transformation pass?
 
@@ -295,7 +295,7 @@ Because they operate in entirely different linguistic universes.
   </div>
 </div>
 
-#### The Purpose of SEMA (Source AST Domain)
+### The Purpose of SEMA (Source AST Domain)
 SEMA lives strictly in `com.unibasictojava.transpiler.source.ast.*`. Its mission is to **make sense of the legacy source code before translation**.
 
 SEMA understands UniBasic's quirks:
@@ -307,7 +307,7 @@ SEMA understands UniBasic's quirks:
 
 SEMA knows *everything* about UniBasic and *zero* about Java. It has no concept of Java classes, bytecode limits, visibility modifiers, or `var` declarations.
 
-#### The Purpose of Fact Promotion (Target AST Domain)
+### The Purpose of Fact Promotion (Target AST Domain)
 Fact Promotion lives strictly in `com.unibasictojava.transpiler.target.ast.*`. Its mission is to **shape the transformed Java AST to satisfy strict Java compiler and JVM execution rules**.
 
 Once the Transformer converts the Source AST into a raw Java AST, that raw Java code is not yet compilable. Fact Promotion resolves the target language constraints:
@@ -319,26 +319,26 @@ Once the Transformer converts the Source AST into a raw Java AST, that raw Java 
 
 Fact Promotion knows *everything* about Java and the JVM, and *zero* about UniBasic syntax.
 
-#### Strict Domain Isolation
+### Strict Domain Isolation
 Keeping these two pipelines separate ensures architectural integrity. If a developer needs to fix how `COMMON` variables resolve, they modify a SEMA pass without worrying about Java bytecode generation. If they need to fix how `var` declarations are hoisted around `try-catch` blocks, they work purely within Fact Promotion.
 
 ---
 
-### The 5 Design Principles of the Rewrite Engine
+## The 5 Design Principles of the Rewrite Engine
 
 To keep nearly thirty rewrite passes maintainable and composable, both SEMA and Fact Promotion follow five strict architectural principles:
 
-#### 1. Multi-Pass Composition
+### 1. Multi-Pass Composition
 Rather than trying to solve all transformations in one monolithic, 5,000-line tree traversal, each transformation is partitioned into an isolated pass. Seventeen focused passes run sequentially in SEMA, and sixteen run sequentially in Fact Promotion. Every pass takes a program AST, performs one coherent transformation, and outputs a refined AST for the next pass.
 
-#### 2. Context Preservation via Explicit Registries
+### 2. Context Preservation via Explicit Registries
 Transformations often require whole-program knowledge. Rather than relying on global mutable state or thread-local singletons, context is collected upfront and passed down explicitly:
 * `TypeBindingCollector` scans files to construct symbol tables and track non-default types across subroutine calls.
 * `CommonRegistryBuilder` builds a dictionary of shared memory segments.
 * `DimRegistryBuilder` maps array names and equate aliases.
 These immutable registries are handed directly into the constructors of the passes that require them.
 
-#### 3. External Visitors (`StatementRewriteVisitor`)
+### 3. External Visitors (`StatementRewriteVisitor`)
 AST data nodes implement the double-dispatch visitor pattern:
 ```java
 public interface StatementRewriteVisitor {
@@ -349,10 +349,10 @@ public interface StatementRewriteVisitor {
 ```
 This cleanly decouples the AST structure from traversal logic. We can add twenty different transformation passes without changing a single line of code in `Statement.java`.
 
-#### 4. Micro-Rewriters
+### 4. Micro-Rewriters
 Each pass is a "micro-rewriter", typically between 50 and 150 lines of code. It has one job and does it well. If an issue arises with trailing return statements, we inspect `TrailingReturnRewriter.java` (a 40-line class), verify its unit test, and fix it without risk of destabilizing variable hoisting or equate inlining.
 
-#### 5. Selective Traversal with Default Passthrough
+### 5. Selective Traversal with Default Passthrough
 Implementing a full tree traversal for every pass would create overwhelming boilerplate. We solve this through two cooperating interfaces:
 * `StatementRewriteVisitor`: Provides default passthrough methods (`return statement;`) for all node kinds. Implementors override *only* the specific statement types they care about.
 * `RecursiveStatementRewriteVisitor`: As shown earlier, automatically recurses into nested block bodies (`thenBody`, `elseBody`, loop bodies) and reconstructs updated parent blocks.
@@ -361,7 +361,7 @@ A rewriter that only transforms assignments simply implements `RecursiveStatemen
 
 ---
 
-### SEMA in Action: Whole-Program Analysis and Type Binding
+## SEMA in Action: Whole-Program Analysis and Type Binding
 
 To understand how SEMA operates in practice, consider one of the most critical challenges in our pipeline: **Type Binding and Type Propagation**.
 
@@ -373,14 +373,14 @@ While our target runtime provides an impedance-matching boxed type (`UnibasicVal
 
 If a generated Java method signature expects an array (`UnibasicValue[]`) but the caller passes a single boxed `UnibasicValue`, the Java compiler rejects the code with a compilation error. The transpiler cannot guess: it must bind and stamp the exact type onto every AST identifier.
 
-#### Why SEMA Analyzes All Programs Together
+### Why SEMA Analyzes All Programs Together
 Most transpilation stages, such as lexing and parsing, process individual files in isolation. However, **SEMA is the stage where all 14,000 programs must be analyzed together as a whole-program compilation unit**.
 
 Why can a program not be semantically analyzed in isolation? Because UniBasic programs constantly invoke external subroutines located in other files across the repository (`CALL SUBR(A, B, C)`). 
 
 To ensure clean Java compilation across the entire system, SEMA must resolve whole-program type information: flowing type facts across subroutine call boundaries until every caller and callee agree on variable types.
 
-#### Construct-Driven Type Binding and the Per-Program Symbol Table
+### Construct-Driven Type Binding and the Per-Program Symbol Table
 In our transpiler, type binding starts mechanically. While general variables lack declarations, certain UniBasic constructs explicitly introduce non-default types:
 * A `SUBROUTINE GREET(MAT RATE.TABLE)` header introduces `RATE.TABLE` as an array parameter (`UnibasicType.DIM_ARRAY_1D`).
 * A `DIM RATE.TABLE(10)` statement introduces a one-dimensional array (`UnibasicType.DIM_ARRAY_1D`).
@@ -446,7 +446,7 @@ public final class SymbolTableGroup {
 
 When `TypeBindingCollector.bindAll(programs)` processes the repository, it produces a `SymbolTableGroup` mapping each cataloged program name to its dedicated `SymbolTable`. This ensures variables in one program never collide with identical names in another, while providing downstream whole-program analysis passes a clean registry to look up and update tables across call boundaries.
 
-#### Cross-Program Type Propagation in Simple English
+### Cross-Program Type Propagation in Simple English
 Local type binding within a single file is only the first step. In real-world code, a variable's type is frequently determined by how it is used inside another subroutine in a completely different file.
 
 Consider this classic pattern:
@@ -479,7 +479,7 @@ Once the symbol tables reach a stable fixpoint, `TypeStampingRewriter` performs 
 
 ---
 
-### The Memory Reality: Optimizing Heap Usage at Enterprise Scale
+## The Memory Reality: Optimizing Heap Usage at Enterprise Scale
 
 The architectural decision to analyze all 14,000 programs together in SEMA: holding thousands of parsed ASTs, per-program symbol tables, whole-program call registries, and running iterative type propagation loops across the entire codebase simultaneously: creates immense heap residency.
 
@@ -487,7 +487,7 @@ When an entire enterprise repository resides in memory at once, an immutable AST
 
 To keep heap usage lean and predictable during whole-repository SEMA runs, we introduced three specific memory optimizations:
 
-#### 1. AST Node Interning Across Files (`EquateInterner`)
+### 1. AST Node Interning Across Files (`EquateInterner`)
 In UniBasic, programs rely heavily on `$INCLUDE` files that define constants and aliases using `EQU` or `EQUATE` statements:
 
 <div class="my-6 space-y-3 font-sans">
@@ -545,7 +545,7 @@ public final class EquateInterner {
 
 Because Java records implement value-based `equals()` and `hashCode()` out of the box, `equates.computeIfAbsent()` detects whether an identical equate node has already been created. If so, it returns the existing canonical instance and discards the new one for immediate collection. Across the entire codebase, this collapsed millions of redundant equate nodes into a tiny set of shared instances.
 
-#### 2. JVM String Deduplication via Gradle Configuration
+### 2. JVM String Deduplication via Gradle Configuration
 In legacy business applications, variable identifiers, database field tags, and string literals repeat relentlessly across thousands of procedural files. 
 
 While manual string interning via `String.intern()` exists, invoking it manually across every parser token creates cognitive friction and risks bloating the native JVM string pool table. Instead, we leveraged JVM-level string deduplication directly in our application build configuration:
@@ -565,7 +565,7 @@ application {
 
 When running on Java 21 with the G1 garbage collector, `-XX:+UseStringDeduplication` operates in the background during garbage collection pauses. It identifies distinct `String` objects that contain identical character sequences and modifies their internal `byte[]` references to point to a single shared byte array. This transparently eliminates megabytes of redundant character data across long-running transpilation batches without requiring any manual interning logic in the parser.
 
-#### 3. Releasing Memory Eagerly via Single-Pass Consumption (`TranspileableSources`)
+### 3. Releasing Memory Eagerly via Single-Pass Consumption (`TranspileableSources`)
 A common pitfall in batch pipelines is retaining input data in memory long after it has served its purpose. 
 
 When the discovery stage finds 14,000 files and inlines their `$INCLUDE` directives, keeping a static collection of those inlined source texts in memory would pin hundreds of megabytes of raw text across the entire pipeline run, starving downstream AST passes of heap space.
@@ -596,7 +596,7 @@ By calling `files.remove()` inside `next()`, the reference to each file's inline
 
 ---
 
-### Fact Promotion in Action: Parameter Mutation Rewriting
+## Fact Promotion in Action: Parameter Mutation Rewriting
 
 Now let us examine the other side of the bridge: Fact Promotion on the Target AST.
 
@@ -647,7 +647,7 @@ customerRecord.set(readResult);
 
 Because both `customer` in the caller and `customerRecord` in the method point to the exact same `UnibasicValue` instance on the heap, calling `.set()` updates the data inside that shared container. When `loadCustomer` returns, the caller inspects `customer` and observes the updated record.
 
-#### Representing Assignments in the Target AST: `Statement.Assignment`
+### Representing Assignments in the Target AST: `Statement.Assignment`
 
 In our Target AST, variable assignments are modeled as immutable records:
 
@@ -664,7 +664,7 @@ When statement transformers process UniBasic source statements, every construct 
 
 Statement transformers do not need to track whether the assignment target happens to be a subroutine parameter. Instead, Fact Promotion isolates this target-language concern into a single, dedicated pass: `ParameterAssignmentRewriter`.
 
-#### The Rewriter: `ParameterAssignmentRewriter`
+### The Rewriter: `ParameterAssignmentRewriter`
 
 `ParameterAssignmentRewriter` implements `StatementRewriteVisitor`. It inspects the public method signature of the generated class to identify all parameters of type `JavaType.UNIBASIC_VALUE`, then walks the method body to intercept every `Statement.Assignment`:
 
@@ -713,7 +713,7 @@ In `visit(Statement.Assignment statement)`:
 2. If it matches, the direct assignment is rewritten into an instance method call (`Statement.Call.Instance`) using `UnibasicValueCalls.set(target, statement.value())`.
 3. If it does not match (for example, an assignment to a local variable or a private helper variable), the assignment is returned unchanged.
 
-#### Transforming Assignments with `UnibasicValueCalls.set`
+### Transforming Assignments with `UnibasicValueCalls.set`
 
 The runtime call factory `UnibasicValueCalls` constructs the instance method call:
 
@@ -768,7 +768,7 @@ customerRecord.set(readResult);
   </div>
 </div>
 
-#### Why Fact Promotion Is the Natural Home for Parameter Rewriting
+### Why Fact Promotion Is the Natural Home for Parameter Rewriting
 
 Handling this transformation in Fact Promotion rather than during initial translation provides several advantages:
 * **Decoupled Transformation:** The parser and statement transformers focus entirely on mapping individual UniBasic operations to target syntax. They do not need to track method parameter signatures or scope tables.
@@ -777,7 +777,7 @@ Handling this transformation in Fact Promotion rather than during initial transl
 
 ---
 
-### Summary of the Multi-Pass Pipeline
+## Summary of the Multi-Pass Pipeline
 
 By structuring the transpiler around two distinct, multi-pass rewrite pipelines operating on immutable trees, we achieved:
 * **Total Domain Decoupling:** SEMA transforms source semantics without caring about Java; Fact Promotion enforces Java and JVM rules without caring about legacy syntax.
@@ -787,7 +787,7 @@ By structuring the transpiler around two distinct, multi-pass rewrite pipelines 
 
 ---
 
-### What Comes Next?
+## What Comes Next?
 
 While general statement rewriting and scope hoisting handle routine procedural logic, legacy codebases hide far more dangerous control flow constructs: **unstructured GOTO spaghetti**. 
 

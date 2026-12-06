@@ -1,10 +1,10 @@
 ---
 author: "Sarthak Makhija"
 title: "Inside a Transpiler (Part 6): Observability in Transpilers: Parser Tracing"
-description: "Why standard stack traces fail you; introducing span-based tracing, sealOnFailure, and diagnostic reporting for deep syntax trees."
+description: "Why standard stack traces fail in recursive descent parsers, and how span-based tracing and sealOnFailure pinpoint Java parser bugs in seconds."
 pubDate: 2026-11-26
 weight: 6
-tags: ["Compilers", "Transpiler", "Architecture", "Java", "Clean Code"]
+tags: ["Compilers", "Transpiler", "Parser", "Parsing", "Observability", "Java"]
 draft: false
 caption: "Inside a Transpiler (Part 6): Observability in Transpilers: Parser Tracing"
 ---
@@ -19,11 +19,13 @@ Stepping through thousands of tokens in an interactive debugger quickly paralyze
 
 In this article, we explore how we brought observability into transpiler engineering: treating parser executions as hierarchical spans, sealing in-flight spans on failure, and generating diagnostic reports that pinpoint parser bugs in seconds.
 
-> *Joining mid-series?* See [Part 1: Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/#stage-1-source-discovery) for the full 7-stage pipeline and Source Discovery contract, and [Part 4: Foundations of an Industrial Transpiler](/en/blog/inside_a_transpiler_foundations/#12-composable-statement-dispatch-parsers--transformers) for modular statement parsing.
+<div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600">
+  <strong class="text-zinc-900">Part 6 of 7</strong> · <a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a> · Also see: <a href="/en/blog/inside_a_transpiler_architecture/#stage-1-source-discovery" class="underline text-zinc-800 hover:text-black">Part 1 (Source Discovery)</a> &amp; <a href="/en/blog/inside_a_transpiler_foundations/#12-composable-statement-dispatch-parsers--transformers" class="underline text-zinc-800 hover:text-black">Part 4 (Modular Parsers)</a>
+</div>
 
 ---
 
-### Source Discovery: Inlining Include Files into 4,000-Line Monoliths
+## Source Discovery: Inlining Include Files into 4,000-Line Monoliths
 
 In legacy business systems, modularity was achieved through include files (via `INCLUDE` or `$INCLUDE` statements). These include files define global variables, common memory blocks, system constants, and macro-like subroutine fragments.
 
@@ -89,7 +91,7 @@ A business program that started as a modest 200-line routine routinely expands i
 
 ---
 
-### Why Standard Stack Traces Fail You
+## Why Standard Stack Traces Fail You
 
 When a recursive descent parser fails 3,200 lines into an inlined file, a standard Java exception stack trace is virtually useless.
 
@@ -110,7 +112,7 @@ In a recursive descent parser, syntax failures rarely happen at the site of the 
 * **Over-Consumption:** A parser consumes too many tokens, inadvertently swallowing a delimiter, a keyword, or a trailing token that belonged to an enclosing block.
 * **Under-Consumption:** A parser exits too early, leaving trailing tokens unconsumed on the input stream so that the subsequent parser starts at the wrong cursor position.
 
-#### A Concrete Example: The Missing Loop Terminator
+### A Concrete Example: The Missing Loop Terminator
 
 Consider this minimal legacy program:
 
@@ -203,7 +205,7 @@ In a 4,000-line inlined file with deeply nested loops and conditionals, diagnosi
 
 ---
 
-### How the Idea Originated: From Token Bounds to Observability Spans
+## How the Idea Originated: From Token Bounds to Observability Spans
 
 To solve this diagnostic blind spot, we began with a simple observation: :h[**every parser execution begins on a specific token and ends on a specific token**].
 
@@ -264,7 +266,7 @@ Hierarchical Parser Spans
 
 ---
 
-### The Mechanics: `openSpan`, `closeSpan`, and `sealOnFailure`
+## The Mechanics: `openSpan`, `closeSpan`, and `sealOnFailure`
 
 The contract for parser tracing is captured by the `ParserTrace` interface:
 
@@ -309,7 +311,7 @@ The lifecycle of each span operates as follows:
 1. **`openSpan`:** When a statement parser begins, `openSpan` pushes a new `ParserSpan` onto the `openSpans` stack and increments `currentDepth`.
 2. **`closeSpan`:** When the parser successfully completes, `closeSpan` pops the span from the stack, decrements `currentDepth`, records the cursor's current token as `endToken`, and appends the completed entry to the trace history.
 
-#### The Problem of In-Flight Spans on Failure
+### The Problem of In-Flight Spans on Failure
 
 What happens when an unexpected token causes a `ParseException` deep inside a nested grammar construct?
 
@@ -338,7 +340,7 @@ The entire trace is then attached directly to the `ParseException` object, ensur
 
 ---
 
-### The Architectural Beauty of `StatementParserRegistry`
+## The Architectural Beauty of `StatementParserRegistry`
 
 Tracing is a classic **cross-cutting concern**. If individual statement parsers had to manually open and close spans, parser code would quickly degrade into an unmaintainable tangle of boilerplate:
 
@@ -404,7 +406,7 @@ private Statement runWithTrace(Class<?> parserClass, Supplier<Statement> parser)
 }
 ```
 
-#### Why This Design is a Massive Architectural Win
+### Why This Design is a Massive Architectural Win
 
 1. **Zero Tracing Code in Parsers:** Individual statement parsers (`IfParser`, `ForParser`, `LoopParser`) are 100% pure. They take a cursor, execute grammar rules, and return an AST node. They know nothing about `ParserTrace`, `ParserSpan`, or telemetry.
 2. **Strictly Additive Extensions:** When adding a new statement parser to the transpiler, the author simply writes the parser class and registers it in `StatementParserRegistry`. Tracing is automatically inherited with zero extra code.
@@ -412,7 +414,7 @@ private Statement runWithTrace(Class<?> parserClass, Supplier<Statement> parser)
 
 ---
 
-### Diagnosing Failures: Reading Traces Bottom-Up
+## Diagnosing Failures: Reading Traces Bottom-Up
 
 When a parse fails, the transpiler command-line interface formats the attached `ParserTrace` into an indented diagnostic report.
 
@@ -448,7 +450,7 @@ By inspecting the starting and concluding tokens of the bottom-most spans, you i
 
 ---
 
-### Summary
+## Summary
 
 When modernizing thousands of undocumented legacy files, treating the transpiler front-end as a black box is a recipe for stalled projects. 
 

@@ -8,15 +8,36 @@ import { SITE_TITLE, SITE_DESCRIPTION } from "../consts";
 interface Props {
 	title?: string;
 	description?: string;
+	image?: string;
+	type?: "website" | "article";
+	pubDate?: Date;
+	author?: string;
+	tags?: string[];
 }
 
-const { title = SITE_TITLE, description = SITE_DESCRIPTION } = Astro.props;
+const {
+	title = SITE_TITLE,
+	description = SITE_DESCRIPTION,
+	image,
+	type,
+	pubDate,
+	author,
+	tags,
+} = Astro.props;
 ---
 
 <!doctype html>
 <html lang="en">
 	<head>
-		<BaseHead title={title} description={description} />
+		<BaseHead
+			title={title}
+			description={description}
+			image={image}
+			type={type}
+			pubDate={pubDate}
+			author={author}
+			tags={tags}
+		/>
 	</head>
 	<body
 		class="bg-white text-zinc-900 min-h-screen flex flex-col md:flex-row selection:bg-black selection:text-white"

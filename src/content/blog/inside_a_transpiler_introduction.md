@@ -1,10 +1,10 @@
 ---
 author: "Sarthak Makhija"
 title: "Inside a Transpiler: Introduction"
-description: "Modernizing 14,000+ files of legacy UniBasic to Java, and the roadmap for this series."
+description: "Modernizing 14,000+ legacy UniBasic files into structured Java 21 without an official grammar, and the 7-part roadmap for this series."
 pubDate: "2026-11-22"
 weight: 0
-tags: ["Compilers", "Transpiler", "Java", "UniBasic"]
+tags: ["Compilers", "Transpiler", "Java", "UniBasic", "Legacy code"]
 draft: false
 caption: "Inside a Transpiler: Introduction"
 ---
@@ -13,7 +13,7 @@ Enterprise software modernization often hits an unavoidable reality: millions of
 
 We recently undertook the challenge of modernizing an enterprise system written in **[UniBasic](https://www.unibasic.com/)**, migrating it entirely to **Java 21**.
 
-### What is UniBasic?
+## What is UniBasic?
 
 UniBasic is a procedural, dynamically typed programming language used primarily with database systems like Rocket UniData and UniVerse. Designed for data-intensive business applications, it operates under very different principles than modern object-oriented or statically typed languages:
 
@@ -47,11 +47,16 @@ RETURN
 5. **Labels as jump targets:** `PRINT.TOTAL:` is not a function with its own scope; it is merely an address marker in the program.
 6. **String-number coercion:** The string `"0"` is implicitly coerced to a number to perform addition.
 
-> **Dynamic Multi-Value Fields (`<...>`) vs. Dimensioned Arrays (`(...)`):** In UniBasic, angle brackets (`RECORD<1, 2>`) slice fields, values, and subvalues inside a delimiter-separated string, whereas `DIM SCORES(10)` and `SCORES(1)` declare and index a fixed-size array (`UnibasicValue[]`). Because `SCORES(1)` looks syntactically identical to a function call, separating dimensioned array lookups from calls is one of Semantic Analysis's first jobs.
+<div class="not-prose my-6 rounded-xl border border-sky-200 bg-sky-50/50 p-5 font-sans">
+  <div class="text-xs font-mono font-bold uppercase tracking-wider text-sky-700 mb-1.5">Syntax Note: Dynamic Fields (&lt;...&gt;) vs. Dimensioned Arrays ((...))</div>
+  <p class="text-[14.5px] text-zinc-700 leading-relaxed m-0">
+    In UniBasic, angle brackets (<code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">RECORD&lt;1, 2&gt;</code>) slice fields, values, and subvalues inside a delimiter-separated string, whereas <code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">DIM SCORES(10)</code> and <code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">SCORES(1)</code> declare and index a fixed-size array (<code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">UnibasicValue[]</code>). Because <code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">SCORES(1)</code> looks syntactically identical to a function call, separating dimensioned array lookups from calls is one of Semantic Analysis's first jobs.
+  </p>
+</div>
 
 Because Java is a statically typed language, the transpiler must bridge the divide between UniBasic's dynamic variables and Java's rigid type system. While our target runtime provides an impedance-matching value box (`UnibasicValue`) for dynamic string-number duality, certain constructs require exact static types (such as dimensioned arrays and command execution results). To bridge this divide, the transpiler performs whole-program **type binding and cross-program type propagation**, constructing per-program symbol tables and propagating types across subroutine call boundaries until reaching a stable fixpoint.
 
-#### What Does the Generated Java Look Like?
+### What Does the Generated Java Look Like?
 
 Before diving into the architecture, look at one small end-to-end example from our integration tests (`COUNT.UP`):
 
@@ -94,7 +99,7 @@ public class CountUp {
 
 Even in seven lines of UniBasic, you can already see several core mechanics at work: `counter` becomes an instance field because the main routine and `INCREMENT` share it, the `INCREMENT:` label becomes a private method (`increment()`), fall-through execution at the end of the main code is preserved explicitly, and dynamic arithmetic transforms into `UnibasicValue` calls.
 
-### The Mission: Transpiling 14,000+ Files
+## The Mission: Transpiling 14,000+ Files
 
 Our target was not a toy demo. We were tasked with transpiling **more than 14,000 legacy source files** into clean, compilable Java.
 
@@ -149,7 +154,7 @@ Furthermore, we established clear success criteria:
 
 To achieve this, we decided to build a dedicated, industrial-grade **source-to-source transpiler** from scratch.
 
-### Reverse-Engineering a Grammar Without a Specification
+## Reverse-Engineering a Grammar Without a Specification
 
 In textbook language engineering, you start with a clean, formal EBNF grammar specification. We had no such luxury.
 
@@ -192,13 +197,13 @@ For example, a construct like `MATREAD` can appear with various combinations of 
   </div>
 </div>
 
-### What is this Series About?
+## What is this Series About?
 
 Building a transpiler that converts unstructured, dynamically typed code into structured, statically typed Java forces you to confront some of the most fascinating problems in software engineering.
 
 This series pulls back the curtain on how we designed and built this transpiler. It covers the full lifecycle: from lexing and parsing non-standard grammars, to cross-program semantic analysis, restructuring GOTOs, reconstructing lexical scopes, and establishing strict engineering hygiene at scale.
 
-### The Series Roadmap
+## The Series Roadmap
 
 Here is what is planned for this series:
 

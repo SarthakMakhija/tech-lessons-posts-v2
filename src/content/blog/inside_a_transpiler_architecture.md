@@ -4,7 +4,7 @@ title: "Inside a Transpiler (Part 1): Transpiler Architecture"
 description: "A tour of the 7-stage transpilation pipeline that converts 14,000+ files of legacy UniBasic into structured, compilable Java 21."
 pubDate: 2026-11-23
 weight: 1
-tags: ["Compilers", "Transpiler", "Architecture", "Java", "Clean Code"]
+tags: ["Compilers", "Transpiler", "Architecture", "Parser", "AST", "Java"]
 draft: false
 caption: "Inside a Transpiler (Part 1): Transpiler Architecture"
 ---
@@ -37,7 +37,7 @@ To reliably migrate thousands of legacy files, :h[**a production-grade transpile
 
 ---
 
-### The 7-Stage Transpilation Pipeline
+## The 7-Stage Transpilation Pipeline
 
 Our transpiler processes legacy source code through a sequential **7-stage pipeline**. Each stage accepts an immutable artifact from the preceding stage, enforces a set of transformations or semantic enrichments, and produces a well-typed output for the next stage.
 
@@ -51,7 +51,7 @@ Let us examine the very first stage in detail: **Source Discovery**.
 
 ---
 
-### Stage 1: Source Discovery
+## Stage 1: Source Discovery
 
 Before the transpiler can parse a single token, it has to answer a basic question: **which files should actually be transpiled?**
 
@@ -65,7 +65,7 @@ Source Discovery solves this by handling three tasks:
 
 ---
 
-#### 1. Identifying Transpileable Sources
+### 1. Identifying Transpileable Sources
 
 A file on disk in a UniBasic repository typically falls into one of three categories:
 * **A Subroutine:** A callable program unit beginning with a `SUBROUTINE` declaration. These must transpile into independent Java classes.
@@ -107,7 +107,7 @@ Each transpileable program is encapsulated as a `SourceFile` holding its path an
 
 ---
 
-#### 2. Inlining Includes
+### 2. Inlining Includes
 
 Once transpileable files are identified, the discovery layer must assemble their true source text.
 
@@ -136,7 +136,7 @@ Rather than complicating the discovery layer with fragile line-mapping tables, w
 
 ---
 
-#### 3. Tracking Missing Includes and Diagnostic Reporting
+### 3. Tracking Missing Includes and Diagnostic Reporting
 
 In a massive enterprise repository modified by hundreds of developers over decades, the discovery layer will inevitably encounter missing files. An include directive might reference a deprecated include file, an abandoned path, or a file that existed on a developer machine twenty years ago.
 
@@ -151,7 +151,7 @@ At the conclusion of the discovery run, the transpiler generates a comprehensive
 
 ---
 
-#### The Contract of Source Discovery
+### The Contract of Source Discovery
 
 The Source Discovery phase establishes the input contract for the rest of the transpiler front-end:
 
@@ -165,7 +165,7 @@ With the complete source text assembled and verified, execution transitions to t
 
 ---
 
-### Stage 2: Lexer
+## Stage 2: Lexer
 
 Once Source Discovery produces inlined source text, the next phase begins: transforming raw character sequences into a typed, structured **Token Stream**.
 
@@ -173,7 +173,7 @@ The Lexer has a clean, one-way contract: it takes raw source text as input and p
 
 ---
 
-#### 1. Decoupling the Parser from the Lexer
+### 1. Decoupling the Parser from the Lexer
 
 Typically, parsers pull tokens on demand from the lexer (`lexer.nextToken()`), tightly coupling the two. In our architecture, :h[**the parser has zero knowledge of the lexer**].
 
@@ -221,7 +221,7 @@ Because token generation is eager and self-contained, parsing becomes a purely s
 
 ---
 
-#### 2. The Three Types of Lexemes
+### 2. The Three Types of Lexemes
 
 A lexeme is simply the raw substring of characters extracted from the source code. A token is the combination of that lexeme, its token type (`TokenType`), and its line number.
 
@@ -236,7 +236,7 @@ The UniBasic lexer handles three types of lexemes:
 
 ---
 
-#### 3. Core Design: PeekableCharacters and LastEmission
+### 3. Core Design: PeekableCharacters and LastEmission
 
 Writing a lexer by manually managing string index variables (`source.charAt(currentIndex + 1)`) quickly leads to fragile code riddled with index-out-of-bounds checks. Our Lexer delegates character navigation to a specialized helper: `PeekableCharacters`.
 
@@ -298,7 +298,7 @@ To resolve these cases without backtracking, the lexer tracks state through `Las
 
 ---
 
-#### 4. Walking Through a Unit Test
+### 4. Walking Through a Unit Test
 
 To see the lexer in action, consider a unit test that verifies tokenizing an identifier containing a dot:
 
@@ -325,7 +325,7 @@ When this test executes:
 
 ---
 
-#### The Contract of the Lexer
+### The Contract of the Lexer
 
 The Lexer establishes the boundary between raw characters and grammatical tokens:
 
@@ -337,7 +337,7 @@ With the token stream generated, execution proceeds to the third stage: **Parser
 
 ---
 
-### Stage 3: Parsers
+## Stage 3: Parsers
 
 With a tokenized stream ready, execution advances to the third stage: **Parsers**.
 
@@ -345,7 +345,7 @@ The parser's responsibility is to convert a linear sequence of tokens into a hie
 
 ---
 
-#### 1. Parser Organization and the Base Parser
+### 1. Parser Organization and the Base Parser
 
 Rather than writing a monolithic parser class spanning tens of thousands of lines, the parser is organized into small, decoupled subparsers. Every statement form (such as `IF`, `LOOP`, `CALL`, or `SLEEP`) lives in its own dedicated parser class.
 
@@ -386,7 +386,7 @@ These `expect*` methods enforce language grammar rules deterministically. When a
 
 ---
 
-#### 2. LL(1) and Recursive Descent
+### 2. LL(1) and Recursive Descent
 
 Our statement parsing architecture is built on two foundational parsing techniques: **LL(1)** parsing and **Recursive Descent**.
 
@@ -397,16 +397,17 @@ The name LL(1) breaks down into three core properties:
 * **Second L (Leftmost derivation):** The parser constructs the syntax tree from the top down, expanding the leftmost grammar rule first.
 * **(1) One Token Lookahead:** By default, the parser inspects the current token (`cursor.peek()`) to decide which statement parser or grammar branch to enter.
 
-> **Why Not LL(k)?**
-> When parsing statements, a single token lookahead is not always enough:
-> * **Keywords Used as Variable Names:** UniBasic allows keywords to be assigned as variables (such as `NULL = ''` or `LOCK<1> = 0`). The parser cannot decide based on the leading keyword alone; it must check whether an assignment operator follows.
-> * **Dynamic Array Assignments:** In a statement like `CUSTOMER.REC<1, 2, 3> = "ACTIVE"`, the parser must scan past the indices to find the assignment operator (`=`) to know this is an assignment statement. Because an array can have any number of dimensions, the assignment operator might be three, six, or ten tokens ahead.
-> 
-> In traditional parser design, needing multiple tokens of lookahead pushes you toward an LL(k) parser. But what should `k` be? In UniBasic, we cannot determine a fixed `k` upfront because the required lookahead varies from statement to statement.
-> 
-> In streaming parsers, arbitrary lookahead requires managing complex sliding-window buffers. But our architecture has an advantage: **the lexer is eager**.
-> 
-> Because the lexer has already tokenized the entire source file into an in-memory `TokenStream`, lookahead does not require special buffers. We keep our parsers **LL(1)**: they operate on a single token by default, and whenever an ambiguous construct appears, the parser simply peeks ahead directly into the stream through `TokenCursor.peekAhead(offset)`.
+<div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 p-5 font-sans space-y-3">
+  <div class="text-sm font-bold text-zinc-900">Why Not LL(k)?</div>
+  <p class="text-[14.5px] text-zinc-700 leading-relaxed m-0">When parsing statements, a single token lookahead is not always enough:</p>
+  <ul class="list-disc pl-5 text-[14.5px] text-zinc-700 space-y-1.5 m-0">
+    <li><strong>Keywords Used as Variable Names:</strong> UniBasic allows keywords to be assigned as variables (such as <code>NULL = ''</code> or <code>LOCK&lt;1&gt; = 0</code>). The parser cannot decide based on the leading keyword alone; it must check whether an assignment operator follows.</li>
+    <li><strong>Dynamic Array Assignments:</strong> In <code>CUSTOMER.REC&lt;1, 2, 3&gt; = "ACTIVE"</code>, the parser must scan past arbitrarily many index dimensions to find <code>=</code> three, six, or ten tokens ahead.</li>
+  </ul>
+  <p class="text-[14.5px] text-zinc-700 leading-relaxed m-0">
+    In streaming parsers, arbitrary lookahead requires complex sliding-window buffers. Because our lexer is <strong>eager</strong> and produces an in-memory <code>TokenStream</code> upfront, we keep parsers <strong>LL(1)</strong> by default and simply peek ahead directly through <code>TokenCursor.peekAhead(offset)</code> when needed.
+  </p>
+</div>
 
 **What is Recursive Descent?**
 
@@ -416,7 +417,7 @@ For example, an `IF` statement contains conditional branches, each of which cont
 
 ---
 
-#### 3. Pratt Parsing for Expressions
+### 3. Pratt Parsing for Expressions
 
 While statements cleanly follow LL(1) recursive descent, mathematical and logical expressions do not. UniBasic expressions feature over ten levels of operator precedence, prefix operators (such as unary minus `-` or `NOT`), infix operators (such as `+`, `*`, and string concatenation `:`), and comparisons (such as `<>`, `>=`, and `#`).
 
@@ -548,7 +549,7 @@ As the call stack unwinds, Call 2 constructs `Binary(2 * 3)` and returns it to C
 
 ---
 
-#### 4. Statement Dispatch, StatementParser, and the Parser Registry
+### 4. Statement Dispatch, StatementParser, and the Parser Registry
 
 While expression parsing relies on Pratt parsing, statement parsing is coordinated by a central dispatcher: `StatementParser`.
 
@@ -693,7 +694,7 @@ This mutual recursion between `StatementParser` and compound statement parsers c
 
 ---
 
-#### The Contract of Parsers
+### The Contract of Parsers
 
 The Parser stage establishes the bridge from linear tokens to structured syntax:
 
@@ -705,7 +706,7 @@ With the Source AST constructed, execution moves to the fourth stage: **Semantic
 
 ---
 
-### Stage 4: Semantic Analysis (SEMA)
+## Stage 4: Semantic Analysis (SEMA)
 
 The parser's responsibility is purely syntactic: it builds an Abstract Syntax Tree that faithfully reflects the legacy code as written. But raw syntax alone is insufficient for translation. UniBasic code contains decades of historical idioms and legacy quirks:
 * **Calls to Missing Programs:** Subroutines were retired years ago. In UniBasic, calling an absent subroutine only fails at runtime if execution reaches that specific branch. In Java, however, referencing a non-existent class causes a compile-time failure that blocks the entire generated application from building.
@@ -720,7 +721,7 @@ Crucially, **SEMA remains 100% within the Source AST world**. It accepts a `Unib
 
 ---
 
-#### 1. The SEMA Pipeline Orchestration
+### 1. The SEMA Pipeline Orchestration
 
 Rather than attempting to perform semantic analysis in a single monolithic pass, SEMA is structured as a pipeline of independent, single-purpose **micro-rewriters**. 
 
@@ -770,7 +771,7 @@ Notice the design of this pipeline: each pass takes an immutable `UnibasicProgra
 
 ---
 
-#### 2. Core Architectural Design Patterns in SEMA
+### 2. Core Architectural Design Patterns in SEMA
 
 Building a semantic analysis pipeline across millions of lines of code requires strict architectural discipline. SEMA relies on five foundational design patterns:
 
@@ -965,7 +966,7 @@ SEMA passes **never** invoke one another. Pass A never imports, calls, or depend
 
 ---
 
-#### 3. Deep Dive into a SEMA Pass: MissingProgramCallRewriter
+### 3. Deep Dive into a SEMA Pass: MissingProgramCallRewriter
 
 To see these design patterns working in unison, consider `MissingProgramCallRewriter`.
 
@@ -1004,7 +1005,7 @@ Notice how clean and compact this implementation is:
 
 ---
 
-#### The Contract of SEMA
+### The Contract of SEMA
 
 The Semantic Analysis stage transforms raw syntactic trees into semantically validated, enriched representations:
 
@@ -1015,7 +1016,7 @@ The Semantic Analysis stage transforms raw syntactic trees into semantically val
 
 ---
 
-### Stage 5: The Transformer
+## Stage 5: The Transformer
 
 The transition from Semantic Analysis to Transformation represents the central architectural milestone of the transpiler pipeline: **crossing the language divide**.
 
@@ -1025,7 +1026,7 @@ The **Transformer** is the sole architectural bridge connecting these two domain
 
 ---
 
-#### Why We Need Transformation: Bridging the Semantic Gap
+### Why We Need Transformation: Bridging the Semantic Gap
 
 When transpiling between closely aligned languages (such as Java to Kotlin or C to C++), many constructs share similar execution models: classes map to classes, methods map to methods, and conditional branches map directly.
 
@@ -1040,7 +1041,7 @@ Because these legacy constructs have no counterparts in Java syntax, the transpi
 
 ---
 
-#### 1. Why Separate Source and Target ASTs?
+### 1. Why Separate Source and Target ASTs?
 
 A common temptation in transpiler development is to construct a single "hybrid" AST: an object model where source language constructs and target language constructs share the same node classes.
 
@@ -1060,7 +1061,7 @@ This strict separation delivers three foundational advantages:
 
 ---
 
-#### 2. The Target AST: Modeling Java 21 Directly
+### 2. The Target AST: Modeling Java 21 Directly
 
 The root of the Target AST is `JavaProgram`:
 
@@ -1124,7 +1125,7 @@ Notice how every record in this hierarchy represents a construct native to the J
 
 ---
 
-#### 3. Inside a Transformer: Transforming UniBasic to Java
+### 3. Inside a Transformer: Transforming UniBasic to Java
 
 Just as `StatementParser` dispatches raw tokens to individual statement parsers in Stage 3, `StatementsTransformer` dispatches Source AST statements to dedicated statement transformers via a registry:
 
@@ -1200,7 +1201,7 @@ UnibasicOsRuntime.sleep(5);
 
 ---
 
-#### 4. Composable Expression Rewriting with `TransformerRule`
+### 4. Composable Expression Rewriting with `TransformerRule`
 
 Notice in the `SleepTransformer` example above that the duration expression is passed through `this.applyRules(sleepStatement.duration())`.
 
@@ -1228,7 +1229,7 @@ public interface TransformerRule {
 
 Because `TransformerRule` is a functional interface that accepts a Source AST `Expression` and returns a rewritten Source AST `Expression`, rules are completely composable. Multiple rules can be chained together in sequence, with each rule receiving the output of the preceding one.
 
-##### How the Base Transformer Chains Rules
+#### How the Base Transformer Chains Rules
 
 Every statement transformer inherits from the abstract base class `Transformer`:
 
@@ -1266,7 +1267,7 @@ public abstract class Transformer {
 
 When a transformer processes a statement, it passes each inner expression to `applyRules(expression)`. The expression flows through the registered rule chain before being converted into a Target AST node.
 
-##### Concrete Example: Zero-Based Array Index Shifting
+#### Concrete Example: Zero-Based Array Index Shifting
 
 Consider `ArrayAccessZeroBasedIndicesTransformerRule`. In UniBasic, developers access dimensioned arrays using 1-based indexing:
 
@@ -1329,7 +1330,7 @@ Notice how clean this separation of responsibilities is:
 * **Dynamic Safety:** If the index is a variable or expression like `SCORES(CURRENT.INDEX)`, the rule wraps it in a binary subtraction: `scores[currentIndex - 1]`.
 * **Arbitrary Nesting:** Because it implements `RecursiveExpressionVisitor`, nested array lookups (such as `SCORES(LOOKUP(1))`) automatically have both the inner and outer indices adjusted: `scores[lookup[0] - 1]`.
 
-##### How Statement Transformers Use Rules
+#### How Statement Transformers Use Rules
 
 Now consider how `ScalarAssignmentTransformer` leverages this rule pipeline when converting an assignment statement:
 
@@ -1378,7 +1379,7 @@ By decoupling statement structure from expression rewriting, each statement tran
 
 ---
 
-#### 5. How Candidates Decouple Transformers from the Runtime Library
+### 5. How Candidates Decouple Transformers from the Runtime Library
 
 Notice that `SleepTransformer` does not hardcode class names or method strings like `"UnibasicOsRuntime.sleep"`.
 
@@ -1393,7 +1394,7 @@ This candidate-driven pattern keeps transformers completely decoupled from runti
 
 ---
 
-#### The Contract of the Transformer
+### The Contract of the Transformer
 
 The Transformer marks the definitive boundary between legacy semantics and modern target code:
 
@@ -1404,7 +1405,7 @@ Once a program crosses this boundary, :h[**no Source AST node ever appears in th
 
 ---
 
-### Stage 6: The Fact Promoter
+## Stage 6: The Fact Promoter
 
 Once Stage 5 finishes transforming UniBasic into Java, the resulting `JavaProgram` is structurally a Target AST, but it is not yet valid, compilable Java.
 
@@ -1414,7 +1415,7 @@ Just as Semantic Analysis (SEMA) resolves legacy semantic quirks within the Sour
 
 ---
 
-#### 1. Why We Need Fact Promotion: The Domain Mismatch
+### 1. Why We Need Fact Promotion: The Domain Mismatch
 
 Why can't the Transformer directly emit finished Java AST nodes? Why do we need an entire analysis stage after transformation?
 
@@ -1459,7 +1460,7 @@ Notice why these issues could never be addressed in SEMA: **SEMA operates in the
 
 ---
 
-#### 2. Architectural Symmetry: SEMA on the Target AST
+### 2. Architectural Symmetry: SEMA on the Target AST
 
 Architecturally, `FactPromoter` is designed with the exact same discipline as `SemanticAnalyser`. It runs a sequential pipeline of isolated **micro-rewriters** across the Target AST:
 
@@ -1498,7 +1499,7 @@ The design patterns mirror SEMA completely:
 
 ---
 
-#### 3. A Concrete Fact Promotion Pass: MethodNameClashRewriter
+### 3. A Concrete Fact Promotion Pass: MethodNameClashRewriter
 
 To see how Fact Promotion resolves target domain constraints using the Visitor pattern, consider `MethodNameClashRewriter`.
 
@@ -1615,7 +1616,7 @@ This architectural symmetry proves that whether analyzing legacy UniBasic constr
 
 ---
 
-#### The Contract of Fact Promotion
+### The Contract of Fact Promotion
 
 Fact Promotion ensures that transformed Target AST trees adhere strictly to Java's semantic and scoping rules:
 
@@ -1627,7 +1628,7 @@ Once Fact Promotion finishes, :h[**the Target AST is guaranteed to represent syn
 
 ---
 
-### Stage 7: The Emitter
+## Stage 7: The Emitter
 
 Once Fact Promotion finishes, the AST has reached its final form. It is a valid, semantically sound `JavaProgram` Target AST. Every variable declaration has been placed, every class field has been promoted, and every method name clash has been resolved.
 
@@ -1637,7 +1638,7 @@ The responsibility of the Emitter is straightforward: convert the in-memory Targ
 
 ---
 
-#### 1. The "Dumb" Serializer: Why Emitters Should Never Be Smart
+### 1. The "Dumb" Serializer: Why Emitters Should Never Be Smart
 
 In naive transpiler architectures, code emission is often treated as an informal exercise in string concatenation. A single monolithic visitor walks the AST, inspects statement kinds, evaluates type information, and appends strings to an ad-hoc `StringBuilder`:
 
@@ -1663,7 +1664,7 @@ In our architecture, :h[**the Emitter is intentionally dumb**]:
 
 ---
 
-#### 2. The Two-Tier Architecture: Emitters and Templates
+### 2. The Two-Tier Architecture: Emitters and Templates
 
 To keep serialization modular and maintainable, code emission is split into two cleanly separated tiers:
 
@@ -1749,7 +1750,7 @@ The top-level `StatementsEmitter` looks up the appropriate `Emitter` for each AS
 
 ---
 
-#### 3. A Concrete Walkthrough: IfEmitter and FixedLayoutTemplate
+### 3. A Concrete Walkthrough: IfEmitter and FixedLayoutTemplate
 
 To see this two-tier separation in practice, consider `IfEmitter`:
 
@@ -1800,7 +1801,7 @@ When `render(depth)` is called on the root template, it computes the exact inden
 
 ---
 
-#### The Contract of the Emitter
+### The Contract of the Emitter
 
 The contract of the Emitter concludes the transpilation pipeline:
 
@@ -1827,7 +1828,7 @@ With the completion of Stage 7, :h[**the transformation from legacy MultiValue U
 
 ---
 
-### The Complete Pipeline in Action: Tracing an End-to-End Example
+## The Complete Pipeline in Action: Tracing an End-to-End Example
 
 Now that we have examined all seven stages individually, let us trace a single statement as it journeys through the entire pipeline:
 
@@ -1849,7 +1850,7 @@ Here is what happens at each stage:
 
 ---
 
-### Key Architectural Takeaways
+## Key Architectural Takeaways
 
 Building a production-grade transpiler capable of converting millions of lines of legacy business logic requires disciplined architectural patterns. The key lessons from our implementation include:
 
@@ -1862,7 +1863,7 @@ Building a production-grade transpiler capable of converting millions of lines o
 
 ---
 
-### What Is Next in the Series?
+## What Is Next in the Series?
 
 Now that we have explored the end-to-end architecture of the transpiler pipeline, the next article takes a deep dive into the engine room of tree transformations:
 

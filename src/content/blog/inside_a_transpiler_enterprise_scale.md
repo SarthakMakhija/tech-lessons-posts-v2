@@ -1,10 +1,10 @@
 ---
 author: "Sarthak Makhija"
 title: "Inside a Transpiler (Part 7): Transpiling at Enterprise Scale"
-description: "How a clean transpiler architecture absorbs enterprise reality: 64 KB JVM limits, ghost dependencies, domain preservation, and exclusion governance across 14,000 files."
+description: "Solving 64 KB JVM bytecode limits (Code too large), ghost calls, cryptic naming, and Gradle module packaging across 14,000 legacy files."
 pubDate: 2026-11-28
 weight: 7
-tags: ["Compilers", "Transpiler", "Architecture", "Java", "Clean Code"]
+tags: ["Compilers", "Transpiler", "Java", "JVM", "Bytecode", "Legacy code", "Architecture"]
 draft: false
 caption: "Inside a Transpiler (Part 7): Transpiling at Enterprise Scale"
 ---
@@ -15,13 +15,17 @@ When migrating a thirty-year-old enterprise system comprising **more than 14,000
 
 Before we explore how our architecture solved these challenges, we must first examine the five brutal hurdles we encountered in production.
 
+<div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600">
+  <strong class="text-zinc-900">Part 7 of 7</strong> · <a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a> · Previous: <a href="/en/blog/inside_a_transpiler_parser_tracing/" class="underline text-zinc-800 hover:text-black">Part 6 (Parser Tracing)</a>
+</div>
+
 ---
 
-### Part I: The Enterprise Hurdles
+## Part I: The Enterprise Hurdles
 
 Enterprise codebases that have evolved over decades do not look like textbook examples. They carry decades of historical baggage, operating system quirks, and architectural drift.
 
-### Hurdle 1: The Extensionless Filesystem and Unwanted Files
+## Hurdle 1: The Extensionless Filesystem and Unwanted Files
 
 Modern software repositories rely on file extensions to distinguish source code (`.java`, `.ts`) from configuration and documentation. In MultiValue systems like Rocket UniData and UniVerse, **files carry no extensions whatsoever**. 
 
@@ -34,7 +38,7 @@ This created an immediate production barrier:
 
 If the transpiler blindly walked the directory tree, it crashed on build flags or attempted to transpile include fragments as standalone classes.
 
-### Hurdle 2: Ghost Calls and Compilation Errors in Generated Code
+## Hurdle 2: Ghost Calls and Compilation Errors in Generated Code
 
 In a textbook build model, if program `A` calls program `B`, program `B` is guaranteed to exist. In an enterprise system refined over thirty years across dozens of engineering teams, you face a broken dependency graph.
 
@@ -54,7 +58,7 @@ This created a severe dilemma:
 * If the semantic analyzer treated missing call targets as a fatal error, transpilation halted immediately across thousands of programs.
 * If the transpiler blindly emitted Java code calling `ObsoleteSync.newInstance().obsoleteSync(orderId);`, **the generated Java code failed compilation** because `ObsoleteSync` was missing from the classpath.
 
-### Hurdle 3: Cryptic 1980s Naming and Lost Business Context
+## Hurdle 3: Cryptic 1980s Naming and Lost Business Context
 
 Operating systems in the 1980s enforced strict 8-character filename limits, and procedural developers wrote in terse uppercase abbreviations. Business-critical subroutines carried names like `ACCT.BAL`, with parameters named `ACT.NO`, `P1`, and `STAT.CD`.
 
@@ -82,7 +86,7 @@ This code compiles cleanly, but it fails the human maintainability test:
 * Business domain semantics are permanently lost behind procedural abbreviations.
 * Calling code across the system remains littered with cryptic parameter orders, inviting subtle production defects.
 
-### Hurdle 4: The 8,000+ Line Monolith Without Labels
+## Hurdle 4: The 8,000+ Line Monolith Without Labels
 
 In UniBasic, subroutines often contained internal label blocks invoked via `GOSUB LABEL`. In our transpiler architecture, each internal label block naturally transformed into its own Java `private` method:
 
@@ -107,7 +111,7 @@ This triggered a fatal JVM constraint:
 * Because the 8,000-line routine had no labels to create private methods, its single generated Java method generated over 100 KB of bytecode.
 * The Java transpiler halted with the fatal compile error: `Error: Code too large`.
 
-### Hurdle 5: The Flat Monolithic Package and Tangled Module Boundaries
+## Hurdle 5: The Flat Monolithic Package and Tangled Module Boundaries
 
 In procedural legacy systems, code organization is largely flat: thousands of subroutines often reside in a single shared directory or directory pool without explicit namespace boundaries.
 
@@ -119,7 +123,7 @@ When migrating to Java, a naive transpiler emits every generated file into a sin
 
 ---
 
-### Part II: The Architectural Solutions
+## Part II: The Architectural Solutions
 
 When confronting these messy realities, fragile transpilers resort to ad-hoc flags, hacky regex workarounds, or polluting the core parser with special cases.
 
@@ -221,11 +225,11 @@ Instead, every enterprise hurdle was absorbed by introducing an isolated pass, a
 
 ---
 
-### Solution 1: Exclusion Governance with `ExclusionSet`
+## Solution 1: Exclusion Governance with `ExclusionSet`
 
 To handle the reality that files had no extensions and non-code files like `__NOMAKE__` could not be transpiled, we introduced policy-driven governance into **Stage 1 (Source Discovery)**.
 
-#### External Exclusion Declarations
+### External Exclusion Declarations
 
 Rather than hardcoding file filters in Java, exclusions are defined in `exclusions.json`:
 
@@ -278,7 +282,7 @@ public final class ExclusionSet {
 }
 ```
 
-#### How SourceDiscovery Enforces Exclusions Before Tokenization
+### How SourceDiscovery Enforces Exclusions Before Tokenization
 
 In `SourceDiscovery`, the exclusion set is consulted directly during the filesystem walk. Unwanted files like `__NOMAKE__` are discarded upfront, before any file content is read or passed to the lexer:
 
@@ -324,11 +328,11 @@ Notice what happens in `walk()`:
 
 ---
 
-### Solution 2: Dropped Call Transformation with `MissingProgramCallRewriter`
+## Solution 2: Dropped Call Transformation with `MissingProgramCallRewriter`
 
 To resolve Hurdle 2 (where calls to deleted files caused compilation errors in the generated Java code), we introduced a multi-stage pass connecting **Semantic Analysis (SEMA)**, **The Transformer**, and **The Emitter**.
 
-#### Two Paths for Missing Programs
+### Two Paths for Missing Programs
 
 Because the target file is physically missing from disk, any caller attempting to execute `CALL OBSOLETE.SYNC` in the legacy environment would have failed at runtime. When generating Java code, the transpiler faced two distinct architectural options:
 
@@ -339,7 +343,7 @@ The UniBasic domain team confirmed that Option 2 was the strategy to choose for 
 
 Personally, I would have preferred Option 1 to fail fast and make missing routines immediately visible. However, an industrial-grade transpiler must balance architectural purism against domain governance, providing the tooling necessary to honor the client team's operational decisions cleanly.
 
-#### Transforming Dropped Calls to In-Place Comments
+### Transforming Dropped Calls to In-Place Comments
 
 Our architecture implemented the team's chosen approach cleanly through inter-stage cooperation:
 
@@ -412,7 +416,7 @@ The generated Java code compiles cleanly without missing symbol errors, dead cal
 
 ---
 
-### Solution 3: Restoring Domain Semantics with `DomainRegistry`
+## Solution 3: Restoring Domain Semantics with `DomainRegistry`
 
 To solve Hurdle 3 (cryptic 1980s abbreviations producing unreadable Java), the transpiler accepts an optional `domain-registry.json`:
 
@@ -436,11 +440,11 @@ To solve Hurdle 3 (cryptic 1980s abbreviations producing unreadable Java), the t
 }
 ```
 
-#### Synchronizing Signatures, Usages, and Callers
+### Synchronizing Signatures, Usages, and Callers
 
 Applying domain semantics across millions of lines of code requires synchronizing three distinct elements:
 
-##### 1. Class and Method Declarations (`SubroutineTransformer`)
+#### 1. Class and Method Declarations (`SubroutineTransformer`)
 
 During AST transformation, `SubroutineTransformer` consults `DomainRegistry` via `ResolvedTarget`:
 
@@ -457,7 +461,7 @@ return Statement.Class.withoutFields(
 
 The class is placed in its designated subpackage and mapped to its assigned Gradle module (`billing`).
 
-##### 2. Parameter Definitions and Expression References (`VariableNameTransformerRule`)
+#### 2. Parameter Definitions and Expression References (`VariableNameTransformerRule`)
 
 Renaming parameters in a method signature is straightforward. The critical challenge is renaming **every single usage of that parameter throughout the method body**, while leaving local variables and standard library calls untouched.
 
@@ -487,7 +491,7 @@ The resolution follows a strict priority:
 2. **`MechanicalCaseStrategy`:** If unmapped, gracefully converts the identifier to idiomatic camelCase (`TOTAL.COUNT` becomes `totalCount`).
 3. **Standard Library Protection:** Standard library functions (like `LEN(STRING)`) are preserved so a parameter named `LEN` mapped to `maximumLength` does not rename the function call `LEN(...)`.
 
-##### 3. Cross-Module Caller Sites (`CallTransformer`)
+#### 3. Cross-Module Caller Sites (`CallTransformer`)
 
 Every generated Java class exposes a `public static ClassName newInstance()` factory (added by `NewInstanceMethodAppender`, the final Fact Promotion pass). When another program calls the subroutine (`CALL ACCT.BAL(MY.ACCOUNT, BALANCE, STATUS)`), `CallTransformer` queries `DomainRegistry` using the callee's file name (`ACCT.BAL`) and rewrites the call to invoke the entry method on a fresh instance via `AccountBalanceCalculator.newInstance().calculateBalance(...)`:
 
@@ -522,7 +526,7 @@ By decoupling identifier translation into a visitor rule backed by a domain regi
 
 ---
 
-### Solution 4: Targeted Fact Promotion with `LongClassSplitter`
+## Solution 4: Targeted Fact Promotion with `LongClassSplitter`
 
 To solve Hurdle 4 (where monolithic routines without labels breached the JVM 64 KB method limit), we introduced structural AST splitting during **Fact Promotion (Stage 6)**.
 
@@ -530,7 +534,7 @@ Across the entire enterprise migration of more than 14,000 files, we encountered
 
 When an edge case affects only six files out of 14,000, designing speculative, global AST-slicing heuristics across the whole codebase would be irresponsible. It would risk destabilizing the 13,994 cleanly behaving programs. Instead, our architecture handles this through targeted policy configuration: an external catalog named `LongProgramSet` paired with a specialized Fact Promotion pass named `LongClassSplitter` that executes **only for those six programs**.
 
-#### External Governance with `LongProgramSet`
+### External Governance with `LongProgramSet`
 
 Rather than guessing how to partition code automatically, the six outlier files and their structural partitions are declared in `long-programs.json`:
 
@@ -548,7 +552,7 @@ Rather than guessing how to partition code automatically, the six outlier files 
 
 The configuration is straightforward: `topLevelParts` explicitly defines how many sequential slices to divide the top-level AST statements into (for example, partitioning an 8,200-line routine into four parts of approximately 2,000 lines each).
 
-#### A Selective Pass in Fact Promotion
+### A Selective Pass in Fact Promotion
 
 In our pipeline, `LongClassSplitter` runs during **Fact Promotion (Stage 6)**. 
 
@@ -556,7 +560,7 @@ When `FactPromoter` processes a class, `LongClassSplitter` consults `LongProgram
 * If the program is **not** present in `LongProgramSet`, `LongClassSplitter` returns the class completely untouched. For 13,994 programs, it is an absolute no-op, preserving zero overhead and zero risk of AST mutation.
 * Only when a program matches an entry in `LongProgramSet` does `LongClassSplitter` activate to reshape the class.
 
-#### Why This Must Be Solved in the Target AST
+### Why This Must Be Solved in the Target AST
 
 In UniBasic, an 8,000-line procedural routine is completely valid. UniBasic runtime engines execute scripts sequentially without any restriction on subroutine size. The 65,535-byte method bytecode ceiling is strictly a **Java domain problem** imposed by the Java Virtual Machine specification (`Code too large`).
 
@@ -564,7 +568,7 @@ Attempting to split monolithic routines in the Source AST (`source.ast`) would b
 
 Because our architecture maintains an explicit **Target AST** (`target.ast`), we solve this problem where it belongs: in the target domain during Fact Promotion (Stage 6), after procedural code has already been transformed into Java classes, methods, and statements.
 
-#### How the Structural Transformation is Achieved
+### How the Structural Transformation is Achieved
 
 Rather than getting lost in abstract theory, the core technical mechanism is direct: we break the Target AST method statements into N parts (configured by `topLevelParts`), and inject each part with a method call to the next part.
 
@@ -717,17 +721,17 @@ State flows effortlessly across the chained parts. The generated bytecode for ea
 
 ---
 
-### Solution 5: Gradle Multi-Module Packaging and Dependency Discovery
+## Solution 5: Gradle Multi-Module Packaging and Dependency Discovery
 
 To solve Hurdle 5 (where dumping 14,000 files into a flat package inside one monolithic module makes incremental compilation and team ownership impossible), our architecture separates responsibilities cleanly across two distinct projects: the **`transpiler`** and the companion **`shell`**.
 
-#### The Division of Responsibilities: `transpiler` vs. `shell`
+### The Division of Responsibilities: `transpiler` vs. `shell`
 
 In our codebase, the work is divided across decoupled Gradle modules:
 * **`transpiler`:** The core engine that processes legacy UniBasic code through the 7-stage transpilation pipeline. It parses, enriches, rewrites, and emits Java source files directly into a Gradle-compatible multi-module folder structure. The transpiler's responsibility strictly ends with emitting source files: it does not generate build scripts or resolve build-level dependency graphs.
 * **`shell`:** A companion project (a Gradle module) that provides the user-facing CLI. It provides commands for transpilation, compilation verification, and the automated assembly of multi-module Gradle projects with discovered inter-module dependencies.
 
-#### 1. What the Transpiler Does: Emitting Module Layouts
+### 1. What the Transpiler Does: Emitting Module Layouts
 
 During **Stage 7 (Emission)**, the transpiler materializes each generated class directly into its designated Gradle module directory rather than dumping all files into a single flat folder:
 
@@ -781,7 +785,7 @@ During emission, the transpiler consults `DomainRegistry` and uses `ModuleLayout
 output/billing/src/main/java/com/example/enterprise/finance/accounting/AccountBalanceCalculator.java
 ```
 
-#### 2. What the Shell Does: `transpile`, `compile`, and `assemble`
+### 2. What the Shell Does: `transpile`, `compile`, and `assemble`
 
 Having the transpiler emit files into `<module>/src/main/java/<package path>/` creates the physical folder hierarchy, but a working Gradle build requires build descriptors (`settings.gradle` and modular `build.gradle` files) declaring inter-module project dependencies. In a legacy system of 14,000 files, manually maintaining build configurations across dozens of modules is impossible.
 
@@ -790,14 +794,14 @@ The companion **`shell`** module hosts the CLI and provides three primary comman
 * **`compile`:** Runs stubs generation and transpilation, and then compiles the emitted Java classes to bytecode across all modules to verify that all symbols and types resolve cleanly.
 * **`assemble`:** Internally invokes `transpile`, and then performs the full assembly into Gradle modules. It analyzes the emitted Java code across modules, identifies dependencies between modules, and generates the Gradle build files (`settings.gradle` and `build.gradle` per module).
 
-#### How the `assemble` Command Works
+### How the `assemble` Command Works
 
 When `assemble` runs, it executes the multi-module assembly through four coordinated steps:
 
-##### 1. Invoking Transpilation
+#### 1. Invoking Transpilation
 The command first calls `transpile` internally, which runs the full 7-stage transpiler pipeline and emits all 14,000 files into their respective `<module>/src/main/java/...` folders via `ModuleLayout`.
 
-##### 2. Scanning Usages and Identifying Dependencies
+#### 2. Scanning Usages and Identifying Dependencies
 The command inspects the emitted Java classes across all modules to detect cross-class invocations through `.newInstance()` calls:
 
 ```java
@@ -814,7 +818,7 @@ By querying `DomainRegistry`, the analyzer resolves the module ownership for bot
 * Callee `AccountBalanceCalculator` belongs to module `core`.
 * Therefore, the `billing` module requires an explicit project dependency on `:core`.
 
-##### 3. Generating `settings.gradle` and `build.gradle`
+#### 3. Generating `settings.gradle` and `build.gradle`
 With all inter-module dependencies discovered, the command generates the root `settings.gradle` file and individual `build.gradle` files for each module:
 
 ```groovy
@@ -836,10 +840,10 @@ dependencies {
 }
 ```
 
-##### 4. Cycle Detection and Build Enforcement
+#### 4. Cycle Detection and Build Enforcement
 Gradle strictly prohibits circular project dependencies: if `billing` calls a routine in `finance` while `finance` calls a routine in `billing`, Gradle cannot evaluate or build the project. The dependency analyzer detects cycles upfront and immediately fails the `assemble` command with a diagnostic report detailing the circular loop. Development teams can then extract shared routines or data models into a common module before re-running assembly.
 
-#### The Operational Impact
+### The Operational Impact
 
 By uniting the transpiler's module layout emission with the shell's `assemble` command:
 * **Drastically reduced build times:** Gradle's build cache and worker parallelization (`gradle build --parallel`) compile independent modules concurrently. An edit in `billing` only recompiles that module rather than the entire 14,000-file codebase, reducing developer turnaround times from minutes to seconds.
@@ -848,7 +852,7 @@ By uniting the transpiler's module layout emission with the shell's `assemble` c
 
 ---
 
-### Summary: Architectural Mastery at Scale
+## Summary: Architectural Mastery at Scale
 
 | Enterprise Hurdle | Legacy Real-World Cause | Pipeline Stage | Architectural Solution |
 | :--- | :--- | :--- | :--- |
@@ -860,9 +864,9 @@ By uniting the transpiler's module layout emission with the shell's `assemble` c
 
 ---
 
-### Frequently Asked Questions
+## Frequently Asked Questions
 
-#### 1. Was the generated Java code clean and idiomatic?
+### 1. Was the generated Java code clean and idiomatic?
 
 No, not in the sense of hand-crafted, object-oriented Java. We never claimed that transpiling 30 years of procedural code automatically yields textbook domain services. When source programs rely on flat routines, dynamic variables, multi-value delimiters, and shared global memory, mechanical faithfulness takes priority over cosmetic elegance.
 
@@ -875,7 +879,7 @@ What we built instead is a set of **architectural hooks** that elevate the gener
 
 The output is honest about its procedural heritage, yet structured cleanly enough that engineers can read, debug, and refactor it incrementally inside a modern IDE.
 
-#### 2. How were the transpiler and the generated codebase tested?
+### 2. How were the transpiler and the generated codebase tested?
 
 Testing happened across two very different layers: automated verification inside the transpiler itself, and system-level validation of the transpiled application.
 
@@ -884,7 +888,7 @@ Testing happened across two very different layers: automated verification inside
 * **System Integration & End-to-End Verification (Transpiled Code):**
   A 30-year-old enterprise legacy codebase rarely ships with unit tests of its own. Once the transpiler's `compile` and `assemble` gates pass across all 14,000+ classes, the generated modules are integrated directly into the target Java runtime environment. Runtime behavior across real business workflows is then verified through **end-to-end manual testing** inside the integrated system alongside **existing automated end-to-end API test suites** exercising the application's exposed endpoints, complemented by targeted side-by-side comparisons against the legacy UniBasic engine.
 
-#### 3. What types of issues were discovered, and how did you hunt for silent logical bugs?
+### 3. What types of issues were discovered, and how did you hunt for silent logical bugs?
 
 Migration defects fell into three clear categories, ordered from easiest to hardest to detect:
 
@@ -896,7 +900,7 @@ To systematically uncover silent logical bugs at 14,000-file scale before end-to
 
 For example, consider **repeated `DIM` declarations clearing arrays**: in UniBasic, re-executing `DIM ARR(n)` inside a `GOSUB` label preserves any existing elements stored in the array. Naively emitting `this.arr = new UnibasicValue[n];` erased all previously stored elements on subsequent visits, silently breaking downstream lookups while compiling cleanly. Once flagged by our hazard scan, we fixed the root cause in the Transformer by transforming `DIM` declarations into `UnibasicArrayRuntime.createOrResizeOneDimensional` and `createOrResizeTwoDimensional`, ensuring existing elements survive whenever an array is re-dimensioned.
 
-#### 4. Does this architecture only apply to UniBasic to Java, or does it generalize to migrations like COBOL to Java?
+### 4. Does this architecture only apply to UniBasic to Java, or does it generalize to migrations like COBOL to Java?
 
 This blueprint is not specific to UniBasic. Almost every enterprise legacy migration (especially **COBOL to Java**, RPG to Java, or PL/SQL to Java) runs into the exact same structural problems:
 
@@ -909,7 +913,7 @@ Because our pipeline strictly separates **Source AST** analysis (SEMA) from **Ta
 
 ---
 
-### Series Epilogue
+## Series Epilogue
 
 This concludes our seven-part journey into building an industrial-grade transpiler:
 
