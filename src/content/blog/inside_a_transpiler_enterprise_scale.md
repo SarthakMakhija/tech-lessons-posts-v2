@@ -855,13 +855,82 @@ By uniting the transpiler's module layout emission with the shell's `assemble` c
 
 ## Summary: Architectural Mastery at Scale
 
-| Enterprise Hurdle | Legacy Real-World Cause | Pipeline Stage | Architectural Solution |
-| :--- | :--- | :--- | :--- |
-| **Extensionless Filesystems** | Files lack extensions; non-code files like `__NOMAKE__` cannot be transpiled | Stage 1: Source Discovery | `ExclusionSet` glob matching + single-pass `IncludeInliner` |
-| **Broken Code Graphs** | Ghost calls to deleted files cause compilation errors in generated Java | Stage 4 & 5: SEMA & Transformer | `MissingProgramCallRewriter` + `DroppedCallTransformer` to in-place comments |
-| **Cryptic Legacy Naming** | 1980s 8-character uppercase acronyms produce unreadable Java | Stage 5: The Transformer | `DomainRegistry` + recursive `VariableNameTransformerRule` |
-| **JVM 64 KB Limit** | Six 8,000+ line routines without labels breach bytecode ceilings | Stage 6: Fact Promotion | `LongProgramSet` + Target AST `LongClassSplitter` + `FieldCollector` |
-| **Flat Monolithic Package** | Dumping 14,000 files into one flat package prevents incremental builds and team ownership | Stage 7 & Shell Tooling | `ModuleLayout` packaging + `shell` module with `assemble` |
+<div class="not-prose my-8 rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4 sm:p-5 font-sans shadow-xs space-y-2.5">
+  <div class="flex items-center justify-between px-1 pb-1 text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-500">
+    <span>Pipeline Stage &amp; Production Hurdle</span>
+    <span class="hidden sm:inline">Architectural Mechanism</span>
+  </div>
+
+  <div class="rounded-xl border border-sky-200/80 bg-white p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+    <div class="md:col-span-5">
+      <div class="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-sky-700 bg-sky-50 px-2 py-0.5 rounded border border-sky-200/70 mb-1.5">Stage 1 · Source Discovery</div>
+      <div class="font-bold text-sm text-zinc-900">Extensionless Filesystems</div>
+      <div class="text-xs text-zinc-500 mt-0.5">Non-code files like <code class="font-mono text-[11px] bg-zinc-100 px-1 rounded">__NOMAKE__</code> lack extensions and crash blind lexing.</div>
+    </div>
+    <div class="hidden md:flex md:col-span-1 justify-center text-sky-400">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"></path></svg>
+    </div>
+    <div class="md:col-span-6 rounded-lg bg-sky-50/50 border border-sky-100 px-3.5 py-2.5 text-xs text-zinc-700 leading-relaxed">
+      <code class="font-mono font-semibold text-sky-900">ExclusionSet</code> glob matching + single-pass <code class="font-mono font-semibold text-sky-900">IncludeInliner</code>
+    </div>
+  </div>
+
+  <div class="rounded-xl border border-purple-200/80 bg-white p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+    <div class="md:col-span-5">
+      <div class="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200/70 mb-1.5">Stages 4 &amp; 5 · SEMA &amp; Transformer</div>
+      <div class="font-bold text-sm text-zinc-900">Broken Code Graphs</div>
+      <div class="text-xs text-zinc-500 mt-0.5">Ghost calls to long-deleted programs break Java compilation downstream.</div>
+    </div>
+    <div class="hidden md:flex md:col-span-1 justify-center text-purple-400">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"></path></svg>
+    </div>
+    <div class="md:col-span-6 rounded-lg bg-purple-50/50 border border-purple-100 px-3.5 py-2.5 text-xs text-zinc-700 leading-relaxed">
+      <code class="font-mono font-semibold text-purple-900">MissingProgramCallRewriter</code> + <code class="font-mono font-semibold text-purple-900">DroppedCallTransformer</code> to in-place comments
+    </div>
+  </div>
+
+  <div class="rounded-xl border border-amber-200/80 bg-white p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+    <div class="md:col-span-5">
+      <div class="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200/70 mb-1.5">Stage 5 · The Transformer</div>
+      <div class="font-bold text-sm text-zinc-900">Cryptic Legacy Naming</div>
+      <div class="text-xs text-zinc-500 mt-0.5">1980s 8-character uppercase acronyms produce unreadable Java identifiers.</div>
+    </div>
+    <div class="hidden md:flex md:col-span-1 justify-center text-amber-400">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"></path></svg>
+    </div>
+    <div class="md:col-span-6 rounded-lg bg-amber-50/50 border border-amber-100 px-3.5 py-2.5 text-xs text-zinc-700 leading-relaxed">
+      <code class="font-mono font-semibold text-amber-900">DomainRegistry</code> + recursive <code class="font-mono font-semibold text-amber-900">VariableNameTransformerRule</code>
+    </div>
+  </div>
+
+  <div class="rounded-xl border border-emerald-200/80 bg-white p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+    <div class="md:col-span-5">
+      <div class="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/70 mb-1.5">Stage 6 · Fact Promotion</div>
+      <div class="font-bold text-sm text-zinc-900">JVM (method) 64 KB Bytecode Limit</div>
+      <div class="text-xs text-zinc-500 mt-0.5">Six 8,000+ line routines without labels exceed the JVM method bytecode ceiling.</div>
+    </div>
+    <div class="hidden md:flex md:col-span-1 justify-center text-emerald-400">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"></path></svg>
+    </div>
+    <div class="md:col-span-6 rounded-lg bg-emerald-50/50 border border-emerald-100 px-3.5 py-2.5 text-xs text-zinc-700 leading-relaxed">
+      <code class="font-mono font-semibold text-emerald-900">LongProgramSet</code> + Target AST <code class="font-mono font-semibold text-emerald-900">LongClassSplitter</code> + <code class="font-mono font-semibold text-emerald-900">FieldCollector</code>
+    </div>
+  </div>
+
+  <div class="rounded-xl border border-indigo-200/80 bg-white p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+    <div class="md:col-span-5">
+      <div class="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200/70 mb-1.5">Stage 7 &amp; Shell Tooling</div>
+      <div class="font-bold text-sm text-zinc-900">Flat Monolithic Package</div>
+      <div class="text-xs text-zinc-500 mt-0.5">Putting 14,000 files into one package breaks incremental builds and team ownership.</div>
+    </div>
+    <div class="hidden md:flex md:col-span-1 justify-center text-indigo-400">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"></path></svg>
+    </div>
+    <div class="md:col-span-6 rounded-lg bg-indigo-50/50 border border-indigo-100 px-3.5 py-2.5 text-xs text-zinc-700 leading-relaxed">
+      <code class="font-mono font-semibold text-indigo-900">ModuleLayout</code> packaging + <code class="font-mono font-semibold text-indigo-900">shell</code> module with <code class="font-mono font-semibold text-indigo-900">assemble</code>
+    </div>
+  </div>
+</div>
 
 ---
 
@@ -911,6 +980,41 @@ This blueprint is not specific to UniBasic. Almost every enterprise legacy migra
 * **Target JVM Ceilings and Cryptic Identifiers:** Large legacy batch programs exceed the JVM 64 KB method bytecode limit regardless of source syntax, and 1980s short variable names require a translation mapping like `DomainRegistry`.
 
 Because our pipeline strictly separates **Source AST** analysis (SEMA) from **Target AST** adaptation (Fact Promotion) and keeps generated code coupled only to a clean target runtime library, swapping the front end (Discovery, Lexer, Parser, and SEMA) allows the same architecture, Fact Promotion passes, multi-module `shell` packaging, and semantic hazard scans to drive migrations like **COBOL to Java**.
+
+---
+
+## By the Numbers
+
+<div class="not-prose my-6 rounded-2xl border border-zinc-200 bg-zinc-50/70 p-5 sm:p-6 font-sans shadow-xs">
+  <div class="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500 mb-4">Enterprise Transpilation Snapshot</div>
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+    <div class="rounded-xl border border-zinc-200/80 bg-white p-4">
+      <div class="text-2xl font-mono font-bold text-zinc-900">14,000+</div>
+      <div class="text-xs font-semibold text-zinc-800 mt-1">Legacy UniBasic Files</div>
+      <div class="text-xs text-zinc-500 mt-0.5 leading-relaxed">Extensionless repository parsed, analyzed, and packaged into Gradle modules.</div>
+    </div>
+    <div class="rounded-xl border border-zinc-200/80 bg-white p-4">
+      <div class="text-2xl font-mono font-bold text-indigo-700">75–80s</div>
+      <div class="text-xs font-semibold text-zinc-800 mt-1">Full-Repository Transpilation Time</div>
+      <div class="text-xs text-zinc-500 mt-0.5 leading-relaxed">End-to-end immutable multi-pass run across the whole codebase.</div>
+    </div>
+    <div class="rounded-xl border border-zinc-200/80 bg-white p-4">
+      <div class="text-2xl font-mono font-bold text-purple-700">33 Passes</div>
+      <div class="text-xs font-semibold text-zinc-800 mt-1">Multi-Pass AST Rewriting</div>
+      <div class="text-xs text-zinc-500 mt-0.5 leading-relaxed">17 SEMA Source AST passes (14 for <code class="font-mono text-[11px] bg-zinc-100 px-1 rounded">GOTO</code>s) + 16 Fact Promotion Target AST passes.</div>
+    </div>
+    <div class="rounded-xl border border-zinc-200/80 bg-white p-4">
+      <div class="text-2xl font-mono font-bold text-emerald-700">~3,300 → 0</div>
+      <div class="text-xs font-semibold text-zinc-800 mt-1">Raw <code class="font-mono text-[11px] bg-zinc-100 px-1 rounded">GOTO</code>s Eliminated</div>
+      <div class="text-xs text-zinc-500 mt-0.5 leading-relaxed">Across 130,000+ labels, rewritten before Stage 5 into structured Java control flow.</div>
+    </div>
+    <div class="rounded-xl border border-zinc-200/80 bg-white p-4 sm:col-span-2 lg:col-span-2">
+      <div class="text-2xl font-mono font-bold text-amber-700">6 Monoliths &lt; 64 KB</div>
+      <div class="text-xs font-semibold text-zinc-800 mt-1">JVM (method) Bytecode Limit Partitioning</div>
+      <div class="text-xs text-zinc-500 mt-0.5 leading-relaxed">8,000+ line label-less routines automatically sliced into <code class="font-mono text-[11px] bg-zinc-100 px-1 rounded">&lt; 23 KB</code> chained methods so every generated class passes <code class="font-mono text-[11px] bg-zinc-100 px-1 rounded">javac</code>.</div>
+    </div>
+  </div>
+</div>
 
 ---
 
