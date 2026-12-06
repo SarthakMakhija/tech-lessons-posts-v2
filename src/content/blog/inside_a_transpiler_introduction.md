@@ -138,7 +138,7 @@ For example, a construct like `MATREAD` can appear with various combinations of 
     </div>
     <div class="flex items-start gap-2.5">
       <span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[11px] font-mono font-bold bg-purple-100 text-purple-800 border border-purple-200/60 mt-0.5 shrink-0">3</span>
-      <div class="text-[14.5px] text-zinc-700 leading-relaxed"><strong class="text-zinc-900">Debugging Parser Gaps:</strong> It assisted in debugging parser gaps by analyzing failing programs and pinpointing syntax errors, until we built our own <a href="#the-series-roadmap" class="text-purple-700 underline font-medium hover:text-purple-900">Parser Tracing</a>.</div>
+      <div class="text-[14.5px] text-zinc-700 leading-relaxed"><strong class="text-zinc-900">Debugging Parser Gaps:</strong> It assisted in debugging parser gaps by analyzing failing programs and pinpointing syntax errors, until we built our own <a href="/en/blog/inside_a_transpiler_parser_tracing/" class="text-purple-700 underline font-medium hover:text-purple-900">Parser Tracing</a>.</div>
     </div>
     <div class="flex items-start gap-2.5">
       <span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[11px] font-mono font-bold bg-purple-100 text-purple-800 border border-purple-200/60 mt-0.5 shrink-0">4</span>

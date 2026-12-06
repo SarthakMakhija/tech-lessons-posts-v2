@@ -1,7 +1,7 @@
 ---
 author: "Sarthak Makhija"
 title: "Inside a Transpiler (Part 6): Observability in Transpilers: Parser Tracing"
-description: "Why compiler stack traces fail you; introducing span-based tracing, sealOnFailure, and diagnostic reporting for deep syntax trees."
+description: "Why standard stack traces fail you; introducing span-based tracing, sealOnFailure, and diagnostic reporting for deep syntax trees."
 pubDate: 2026-11-26
 weight: 6
 tags: ["Compilers", "Transpiler", "Architecture", "Java", "Clean Code"]
@@ -63,7 +63,7 @@ TOTAL = PRICE * TAX
 </div>
 <div class="rounded-lg border border-zinc-200 bg-zinc-50/50 p-4 dark:border-zinc-800 dark:bg-zinc-900/50">
 <div class="flex items-center justify-between pb-2 mb-3 border-b border-zinc-200/80 dark:border-zinc-800 text-xs font-bold text-zinc-600 dark:text-zinc-400 font-mono">
-<span>Expanded Compilation Unit (In-Memory Monolith)</span>
+<span>Expanded Program Unit (In-Memory Monolith)</span>
 <span class="rounded bg-rose-100 px-2 py-0.5 text-rose-800 font-bold dark:bg-rose-950/60 dark:text-rose-300">3,500 - 4,000+ lines</span>
 </div>
 <div class="space-y-2 font-mono text-xs sm:text-sm">
@@ -87,7 +87,7 @@ A business program that started as a modest 200-line routine routinely expands i
 
 ---
 
-### Why Compiler Stack Traces Fail You
+### Why Standard Stack Traces Fail You
 
 When a recursive descent parser fails 3,200 lines into an inlined file, a standard Java exception stack trace is virtually useless.
 
@@ -113,9 +113,9 @@ In a recursive descent parser, syntax failures rarely happen at the site of the 
 Consider this minimal legacy program:
 
 ```basic
-1  LEASE.COUNT = 0
+1  ORDER.COUNT = 0
 2  LOOP
-3     LEASE.COUNT = LEASE.COUNT + 1
+3     ORDER.COUNT = ORDER.COUNT + 1
 4  END
 5  RETURN
 ```
@@ -145,7 +145,7 @@ Now, trace how this dispatch plays out across the five lines:
 <div class="divide-y divide-zinc-100 text-zinc-700 dark:divide-zinc-850 dark:text-zinc-300">
 <div class="grid grid-cols-12 items-center px-4 py-2.5">
 <div class="col-span-1 font-bold text-zinc-400">1</div>
-<div class="col-span-3 font-semibold text-zinc-900 dark:text-zinc-100">LEASE.COUNT = 0</div>
+<div class="col-span-3 font-semibold text-zinc-900 dark:text-zinc-100">ORDER.COUNT = 0</div>
 <div class="col-span-4 text-zinc-500">Registry miss (Identifier)</div>
 <div class="col-span-4"><span class="rounded bg-sky-50 px-1.5 py-0.5 text-sky-700 border border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800 font-semibold">AssignmentParser</span> advances to line 2</div>
 </div>
@@ -157,7 +157,7 @@ Now, trace how this dispatch plays out across the five lines:
 </div>
 <div class="grid grid-cols-12 items-center px-4 py-2.5">
 <div class="col-span-1 font-bold text-zinc-400">3</div>
-<div class="col-span-3 font-semibold text-zinc-900 dark:text-zinc-100">LEASE.COUNT = ...</div>
+<div class="col-span-3 font-semibold text-zinc-900 dark:text-zinc-100">ORDER.COUNT = ...</div>
 <div class="col-span-4 text-zinc-500">Registry miss (Identifier)</div>
 <div class="col-span-4"><span class="rounded bg-sky-50 px-1.5 py-0.5 text-sky-700 border border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800 font-semibold">AssignmentParser</span> parses inner statement</div>
 </div>
@@ -175,7 +175,7 @@ Now, trace how this dispatch plays out across the five lines:
 <div class="col-span-3 font-semibold text-rose-900 dark:text-rose-200">RETURN</div>
 <div class="col-span-4 text-rose-600 dark:text-rose-400">Encountered RETURN; no '=' found</div>
 <div class="col-span-4 flex items-center gap-1.5">
-<span class="rounded bg-rose-100 px-1.5 py-0.5 text-rose-800 border border-rose-300 dark:bg-rose-900/60 dark:text-rose-200 dark:border-rose-700 font-bold">💥 Crash Site</span>
+<span class="rounded bg-rose-100 px-1.5 py-0.5 text-rose-800 border border-rose-300 dark:bg-rose-900/60 dark:text-rose-200 dark:border-rose-700 font-bold">Crash Site</span>
 <span>Fails: missing '=' operator</span>
 </div>
 </div>
@@ -187,7 +187,7 @@ Now, trace how this dispatch plays out across the five lines:
 * **The Misdirection at Line 4:** Because `END` does not close a loop (`REPEAT` does), `LoopParser` assumed the loop body was continuing and delegated back to `StatementParser`. Because `END` is a closing terminator rather than a statement-starting keyword, the registry returned empty. `StatementParser` fell back to `AssignmentParser`, treating `END` as the target of an assignment (`END = ...`).
 * **The Failure at Line 5:** `AssignmentParser` proceeded, expecting an assignment operator (`=`). Instead, the cursor met `RETURN` on line 5. Because there was no `=` operator, `AssignmentParser` failed and threw a `ParseException` at `RETURN`.
 
-When you run this through a standard compiler without observability, the error output says:
+When you run this through a standard transpiler without observability, the error output says:
 
 ```text
 ParseException: Unexpected token 'RETURN' at line 5
@@ -226,10 +226,10 @@ This parent-child relationship closely mirrors **Observability Tracing** in dist
 
 In distributed tracing (such as OpenTelemetry), when an end-to-end request traverses multiple microservices, each discrete unit of work is modeled as a **span** with a start time, an end time, and a parent span. The entire tree of spans forms a **trace**.
 
-In a compiler frontend, the execution model is identical:
+In a transpiler frontend, the execution model is identical:
 * The transaction duration is measured not in clock milliseconds, but in **token cursor advancement**.
 * An individual statement parser execution is a **Span**: it captures the parser runtime class, its nesting depth, its start token, and its end token.
-* The ordered collection of spans across a compilation unit forms a **Trace**.
+* The ordered collection of spans across a program unit forms a **Trace**.
 
 Here is how that hierarchical relationship looks visually across nested statement parsers:
 
@@ -338,7 +338,7 @@ The entire trace is then attached directly to the `ParseException` object, ensur
 
 ### The Architectural Beauty of `StatementParserRegistry`
 
-Tracing is a classic **cross-cutting concern**. If individual statement parsers had to manually open and close spans, compiler code would quickly degrade into an unmaintainable tangle of boilerplate:
+Tracing is a classic **cross-cutting concern**. If individual statement parsers had to manually open and close spans, parser code would quickly degrade into an unmaintainable tangle of boilerplate:
 
 ```java
 // ANTIPATTERN: Polluting parsers with cross-cutting tracing concerns
@@ -417,9 +417,9 @@ When a parse fails, the transpiler command-line interface formats the attached `
 Let's return to our earlier example:
 
 ```basic
-1  LEASE.COUNT = 0
+1  ORDER.COUNT = 0
 2  LOOP
-3     LEASE.COUNT = LEASE.COUNT + 1
+3     ORDER.COUNT = ORDER.COUNT + 1
 4  END
 5  RETURN
 ```
@@ -427,11 +427,11 @@ Let's return to our earlier example:
 When executed with `--trace`, the CLI outputs the following trace report:
 
 ```text
-PARSE TRACE  COUNT.LEASES
+PARSE TRACE  COUNT.ORDERS
 ────────────────────────────────────────────────────────────
-AssignmentParser                     LEASE.COUNT → LOOP  (line 1 → 2)
+AssignmentParser                     ORDER.COUNT → LOOP  (line 1 → 2)
 LoopParser                           LOOP →   (line 2 → 5)
-  AssignmentParser                     LEASE.COUNT → END  (line 3 → 4)
+  AssignmentParser                     ORDER.COUNT → END  (line 3 → 4)
   AssignmentParser                     END →   (line 4 → 5)
 ```
 
@@ -448,7 +448,7 @@ By inspecting the starting and concluding tokens of the bottom-most spans, you i
 
 ### Summary
 
-When modernizing thousands of undocumented legacy files, treating the compiler front-end as a black box is a recipe for stalled projects. 
+When modernizing thousands of undocumented legacy files, treating the transpiler front-end as a black box is a recipe for stalled projects. 
 
 By treating parser executions as observability spans and decoupling tracing into `StatementParserRegistry`, we transformed parser debugging from guesswork into a deterministic science.
 

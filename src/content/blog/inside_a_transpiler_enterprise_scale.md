@@ -36,7 +36,7 @@ If the transpiler blindly walked the directory tree, it crashed on build flags o
 
 ### Hurdle 2: Ghost Calls and Compilation Errors in Generated Code
 
-In a textbook compilation model, if program `A` calls program `B`, program `B` is guaranteed to exist. In an enterprise system refined over thirty years across dozens of engineering teams, you face a broken dependency graph.
+In a textbook build model, if program `A` calls program `B`, program `B` is guaranteed to exist. In an enterprise system refined over thirty years across dozens of engineering teams, you face a broken dependency graph.
 
 Decades of partial refactorings left behind dangling calls to files that were deleted in 1998, obsolete batch routines, or proprietary third-party libraries:
 
@@ -70,8 +70,8 @@ public class AcctBal {
     }
 
     public void acctBal(UnibasicValue actNo, UnibasicValue p1, UnibasicValue statCd) {
-        if (actNo.equals(new UnibasicValue("TEST"))) {
-            p1.set(new UnibasicValue("OK"));
+        if (actNo.equalTo(UnibasicValue.from("TEST")).isTruthy()) {
+            p1.set(UnibasicValue.from("OK"));
         }
     }
 }
@@ -506,8 +506,8 @@ public class AccountBalanceCalculator {
             UnibasicValue balanceAmount, 
             UnibasicValue statusCode) {
 
-        if (accountNumber.equals(new UnibasicValue("TEST"))) {
-            balanceAmount.set(new UnibasicValue("OK"));
+        if (accountNumber.equalTo(UnibasicValue.from("TEST")).isTruthy()) {
+            balanceAmount.set(UnibasicValue.from("OK"));
         }
     }
 }
@@ -690,15 +690,15 @@ public class ReportProcessor {
     }
 
     public void reportProcessor(UnibasicValue customerId) {
-        this.accountTotal = new UnibasicValue(0);
-        this.recordCount = new UnibasicValue(0);
+        this.accountTotal = UnibasicValue.from(0);
+        this.recordCount = UnibasicValue.from(0);
         // Statements 1 to 2,050...
         this.reportProcessorPart1();
     }
 
     private void reportProcessorPart1() {
         // Statements 2,051 to 4,100 (accesses fields directly)...
-        this.accountTotal = this.accountTotal.add(new UnibasicValue(100));
+        this.accountTotal = this.accountTotal.add(UnibasicValue.from(100));
         this.reportProcessorPart2();
     }
 

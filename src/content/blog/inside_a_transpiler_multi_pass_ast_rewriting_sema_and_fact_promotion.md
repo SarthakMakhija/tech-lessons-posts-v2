@@ -9,7 +9,7 @@ draft: false
 caption: "Inside a Transpiler (Part 2): Multi-Pass AST Rewriting: SEMA and Fact Promotion"
 ---
 
-In [Part 1: Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/), we toured the seven-stage compilation pipeline that converts legacy UniBasic code into structured Java 21. We saw that transforming an archaic, dynamically typed procedural language into clean, statically typed object-oriented code requires far more than parsing and string templating.
+In [Part 1: Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/), we toured the seven-stage transpilation pipeline that converts legacy UniBasic code into structured Java 21. We saw that transforming an archaic, dynamically typed procedural language into clean, statically typed object-oriented code requires far more than parsing and string templating.
 
 The actual intelligence of the transpiler lives in its **multi-pass AST rewriting engine**. 
 
@@ -18,8 +18,8 @@ A parser's only job is recognizing grammar rules and producing an initial syntax
 Conversely, under our **Dumb Emitters** philosophy, the code generator must never perform semantic analysis or scope calculations. If the emitter has to figure out whether to declare a variable, resolve a method name collision, or wrap an expression in a type conversion, the architecture quickly collapses into unmaintainable spaghetti.
 
 All of that structural transformation happens across two distinct multi-pass rewrite pipelines:
-1. **Semantic Analysis (SEMA)** on the **Source AST** (running 14 ordered passes).
-2. **Fact Promotion** on the **Target AST** (running 15 ordered passes).
+1. **Semantic Analysis (SEMA)** on the **Source AST** (running 17 ordered passes).
+2. **Fact Promotion** on the **Target AST** (running 16 ordered passes).
 
 In this article, we will examine how our Abstract Syntax Tree is modeled in Java 21, the architectural trade-offs behind heap-allocated immutable nodes versus cache-aligned contiguous buffers, why strict domain boundaries separate SEMA from Fact Promotion, and how micro-rewriters solve real-world language impedance mismatches through concrete examples.
 
@@ -208,7 +208,7 @@ Notice that `visit(Statement.If)` unconditionally allocates a new `Statement.If`
 
 A natural engineering question arises: why not implement **conditional rewriting**? That is, checking whether any statement in the body actually changed, and returning the original `Statement.If` instance if the body was untouched?
 
-We profiled this exact optimization empirically across all 14 SEMA passes running over all 14,000 production programs. The result was clear: **conditional rewriting only saved approximately 150 MB of heap memory across the entire repository run**.
+We profiled this exact optimization empirically across all 17 SEMA passes running over all 14,000 production programs. The result was clear: **conditional rewriting only saved approximately 150 MB of heap memory across the entire repository run**.
 
 150 MB was not significant. Adding identity-checking loops, dirty-tracking flags, and defensive equality checks across every visitor would have added substantial boilerplate and increased the risk of subtle caching bugs.
 
@@ -220,7 +220,7 @@ Because our AST nodes are strictly immutable, sharing node instances across diff
 
 ### SEMA vs. Fact Promotion: Two Domains, Two Purposes
 
-Our pipeline runs two major rewriting suites: **SEMA** (14 passes) and **Fact Promotion** (15 passes). Why do we need two separate suites instead of one unified transformation pass?
+Our pipeline runs two major rewriting suites: **SEMA** (17 passes) and **Fact Promotion** (16 passes). Why do we need two separate suites instead of one unified transformation pass?
 
 Because they operate in entirely different linguistic universes.
 
@@ -229,7 +229,7 @@ Because they operate in entirely different linguistic universes.
     <div class="lg:col-span-5 p-5 rounded-xl border border-indigo-200 bg-white shadow-xs">
       <div class="flex items-center justify-between mb-3">
         <span class="text-xs font-mono font-bold uppercase tracking-wider text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">source.ast</span>
-        <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800">14 SEMA Passes</span>
+        <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800">17 SEMA Passes</span>
       </div>
       <div class="text-[16px] font-bold text-zinc-900 mb-1">Source Language Domain</div>
       <div class="text-xs text-zinc-500 mb-4 font-sans">Understands UniBasic semantics; zero Java references.</div>
@@ -265,7 +265,7 @@ Because they operate in entirely different linguistic universes.
     <div class="lg:col-span-5 p-5 rounded-xl border border-emerald-200 bg-white shadow-xs">
       <div class="flex items-center justify-between mb-3">
         <span class="text-xs font-mono font-bold uppercase tracking-wider text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100">target.ast</span>
-        <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">15 Fact Passes</span>
+        <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">16 Fact Passes</span>
       </div>
       <div class="text-[16px] font-bold text-zinc-900 mb-1">Target Language Domain</div>
       <div class="text-xs text-zinc-500 mb-4 font-sans">Understands Java 21 &amp; JVM rules; zero legacy concepts.</div>
@@ -329,7 +329,7 @@ Keeping these two pipelines separate ensures architectural integrity. If a devel
 To keep nearly thirty rewrite passes maintainable and composable, both SEMA and Fact Promotion follow five strict architectural principles:
 
 #### 1. Multi-Pass Composition
-Rather than trying to solve all transformations in one monolithic, 5,000-line tree traversal, each transformation is partitioned into an isolated pass. Fourteen focused passes run sequentially in SEMA, and fifteen run sequentially in Fact Promotion. Every pass takes a program AST, performs one coherent transformation, and outputs a refined AST for the next pass.
+Rather than trying to solve all transformations in one monolithic, 5,000-line tree traversal, each transformation is partitioned into an isolated pass. Seventeen focused passes run sequentially in SEMA, and sixteen run sequentially in Fact Promotion. Every pass takes a program AST, performs one coherent transformation, and outputs a refined AST for the next pass.
 
 #### 2. Context Preservation via Explicit Registries
 Transformations often require whole-program knowledge. Rather than relying on global mutable state or thread-local singletons, context is collected upfront and passed down explicitly:
@@ -374,7 +374,7 @@ While our target runtime provides an impedance-matching boxed type (`UnibasicVal
 If a generated Java method signature expects an array (`UnibasicValue[]`) but the caller passes a single boxed `UnibasicValue`, the Java compiler rejects the code with a compilation error. The transpiler cannot guess: it must bind and stamp the exact type onto every AST identifier.
 
 #### Why SEMA Analyzes All Programs Together
-Most compilation stages, such as lexing and parsing, process individual files in isolation. However, **SEMA is the stage where all 14,000 programs must be analyzed together as a whole-program compilation unit**.
+Most transpilation stages, such as lexing and parsing, process individual files in isolation. However, **SEMA is the stage where all 14,000 programs must be analyzed together as a whole-program compilation unit**.
 
 Why can a program not be semantically analyzed in isolation? Because UniBasic programs constantly invoke external subroutines located in other files across the repository (`CALL SUBR(A, B, C)`). 
 
@@ -452,20 +452,20 @@ Local type binding within a single file is only the first step. In real-world co
 Consider this classic pattern:
 
 ```basic
-* File: GREET.b
+* File: GREET
 SUBROUTINE GREET(MAT RATE.TABLE)
     * ...
 END
 
-* File: PROCESS.b
+* File: PROCESS
 SUBROUTINE PROCESS(ITEMS)
     CALL GREET(ITEMS)
 END
 ```
 
-In `GREET.b`, the `MAT` keyword in the subroutine declaration explicitly designates `RATE.TABLE` as a dimensioned array (`UnibasicType.DIM_ARRAY_1D`). `TypeBindingCollector` records this in `GREET`'s symbol table.
+In `GREET`, the `MAT` keyword in the subroutine declaration explicitly designates `RATE.TABLE` as a dimensioned array (`UnibasicType.DIM_ARRAY_1D`). `TypeBindingCollector` records this in `GREET`'s symbol table.
 
-However, inside `PROCESS.b`, the variable `ITEMS` has no `MAT` or `DIM` declaration. If `PROCESS.b` were analyzed in isolation, `ITEMS` would remain unbound and default to a generic `UnibasicValue`. When emitted to Java, `PROCESS` would attempt to pass a `UnibasicValue` into `GREET`'s method signature expecting `UnibasicValue[]`, causing `javac` to fail with a compilation error.
+However, inside `PROCESS`, the variable `ITEMS` has no `MAT` or `DIM` declaration. If `PROCESS` were analyzed in isolation, `ITEMS` would remain unbound and default to a generic `UnibasicValue`. When emitted to Java, `PROCESS` would attempt to pass a `UnibasicValue` into `GREET`'s method signature expecting `UnibasicValue[]`, causing `javac` to fail with a compilation error.
 
 To resolve this, SEMA runs **cross-program type propagation**:
 1. The transpiler scans all subroutine call sites across the entire repository.
@@ -507,7 +507,7 @@ In UniBasic, programs rely heavily on `$INCLUDE` files that define constants and
     <div class="p-4 rounded-xl border border-blue-200/80 bg-white shadow-xs">
       <div class="flex items-center justify-between mb-2">
         <span class="text-xs font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-100">Program A</span>
-        <span class="text-xs font-mono text-zinc-500">PROGRAM.A.b</span>
+        <span class="text-xs font-mono text-zinc-500">PROGRAM.A</span>
       </div>
       <div class="bg-zinc-900 text-zinc-100 p-3 rounded-lg font-mono text-xs overflow-x-auto">
         <div><span class="text-amber-400 font-semibold">$INCLUDE</span> <span class="text-sky-300">INC.BP</span> <span class="text-emerald-300">APP.CONSTANTS</span></div>
@@ -517,7 +517,7 @@ In UniBasic, programs rely heavily on `$INCLUDE` files that define constants and
     <div class="p-4 rounded-xl border border-teal-200/80 bg-white shadow-xs">
       <div class="flex items-center justify-between mb-2">
         <span class="text-xs font-mono font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-100">Program B</span>
-        <span class="text-xs font-mono text-zinc-500">PROGRAM.B.b</span>
+        <span class="text-xs font-mono text-zinc-500">PROGRAM.B</span>
       </div>
       <div class="bg-zinc-900 text-zinc-100 p-3 rounded-lg font-mono text-xs overflow-x-auto">
         <div><span class="text-amber-400 font-semibold">$INCLUDE</span> <span class="text-sky-300">INC.BP</span> <span class="text-emerald-300">APP.CONSTANTS</span></div>
@@ -789,6 +789,6 @@ By structuring the transpiler around two distinct, multi-pass rewrite pipelines 
 
 ### What Comes Next?
 
-While general statement rewriting and scope hoisting handle routine procedural logic, legacy codebases hide far more dangerous control flow constructs: **unstructured GOTOs and GOSUB spaghetti**. 
+While general statement rewriting and scope hoisting handle routine procedural logic, legacy codebases hide far more dangerous control flow constructs: **unstructured GOTO spaghetti**. 
 
 In the next article, **[Inside a Transpiler (Part 3): Handling the Unhandleable: Eliminating GOTOs](/en/blog/inside_a_transpiler_eliminating_gotos/)**, we will dive into the algorithmic centerpiece of our transpiler: the 14-pass `GotoAnalyser` that transforms arbitrary label jumps into structured loops, continues, breaks, and state machines without resorting to bytecode manipulation.

@@ -1,7 +1,7 @@
 ---
 author: "Sarthak Makhija"
 title: "Inside a Transpiler (Part 1): Transpiler Architecture"
-description: "A tour of the 7-stage compilation pipeline that converts 14,000+ files of legacy UniBasic into structured, compilable Java 21."
+description: "A tour of the 7-stage transpilation pipeline that converts 14,000+ files of legacy UniBasic into structured, compilable Java 21."
 pubDate: 2026-11-23
 weight: 1
 tags: ["Compilers", "Transpiler", "Architecture", "Java", "Clean Code"]
@@ -62,7 +62,7 @@ Source Discovery solves this by handling three tasks:
 #### 1. Identifying Transpileable Sources
 
 A file on disk in a UniBasic repository typically falls into one of three categories:
-* **A Subroutine:** A callable compilation unit beginning with a `SUBROUTINE` declaration. These must transpile into independent Java classes.
+* **A Subroutine:** A callable program unit beginning with a `SUBROUTINE` declaration. These must transpile into independent Java classes.
 * **A Flat Executable Program:** A standalone routine that contains business logic and execution commands (`PRINT`, `CALL`, `STOP`) without an explicit subroutine header. These execute as main programs and must also transpile into runnable Java classes.
 * **A Pure Include Fragment:** A file containing shared `COMMON` memory blocks, record field offsets, or macro-like statements intended strictly for textual inclusion into other routines.
 
@@ -97,7 +97,7 @@ public final class TranspileableSources {
 }
 ```
 
-Each transpileable program is encapsulated as a `SourceFile` holding its path and source text. Only these verified compilation units advance to subsequent pipeline stages.
+Each transpileable program is encapsulated as a `SourceFile` holding its path and source text. Only these verified program units advance to subsequent pipeline stages.
 
 ---
 
@@ -218,8 +218,6 @@ Because token generation is eager and self-contained, parsing becomes a purely s
 #### 2. The Three Types of Lexemes
 
 A lexeme is simply the raw substring of characters extracted from the source code. A token is the combination of that lexeme, its token type (`TokenType`), and its line number.
-
-The UniBasic lexer scans characters into three distinct lexeme shapes:
 
 The UniBasic lexer handles three types of lexemes:
 
@@ -720,7 +718,7 @@ Crucially, **SEMA remains 100% within the Source AST world**. It accepts a `Unib
 
 Rather than attempting to perform semantic analysis in a single monolithic pass, SEMA is structured as a pipeline of independent, single-purpose **micro-rewriters**. 
 
-In our transpiler, `SemanticAnalyser` orchestrates **fourteen top-level passes** in a strict sequential chain. Some of these stages are themselves composite sub-pipelines: for example, `GotoAnalyser` alone executes fourteen dedicated micro-passes in sequence to untangle unstructured legacy jumps:
+In our transpiler, `SemanticAnalyser` orchestrates **seventeen top-level passes** in a strict sequential chain. Some of these stages are themselves composite sub-pipelines: for example, `GotoAnalyser` alone executes fourteen dedicated micro-passes in sequence to untangle unstructured legacy jumps:
 
 ```java
 // Note: Code trimmed for brevity
@@ -1367,7 +1365,7 @@ RESULT.COUNT = SCORES(1) + 10
 4. The emitter prints clean, idiomatic Java:
 
 ```java
-resultCount = scores[0].add(new UnibasicValue(10));
+resultCount = scores[0].add(UnibasicValue.from(10));
 ```
 
 By decoupling statement structure from expression rewriting, each statement transformer focuses solely on its statement mapping, while expression rules remain modular, composable, and independently testable.
@@ -1479,7 +1477,7 @@ public class FactPromoter {
 }
 ```
 
-In our transpiler, `FactPromoter` coordinates **fifteen specialized passes** over the Target AST. Rather than detailing every single pass, consider a few representative examples that illustrate how Fact Promotion adapts code to Java's semantic and scoping model:
+In our transpiler, `FactPromoter` coordinates **sixteen specialized passes** over the Target AST. Rather than detailing every single pass, consider a few representative examples that illustrate how Fact Promotion adapts code to Java's semantic and scoping model:
 
 * **`MethodNameClashRewriter`:** Detects collisions where a parameterless subroutine and an internal jump label share the same name. It renames the private helper to `routine<Name>` and updates internal call sites to prevent duplicate method declaration errors in Java.
 * **`BlockAssignmentHoistRewriter`:** Identifies variables assigned inside conditional branches or loop bodies and hoists declaration hints to the enclosing method level, ensuring variables do not fall out of lexical scope downstream.
@@ -1513,6 +1511,10 @@ When lowered to Java, the program becomes class `CopyUatbs`. The main routine be
 
 ```java
 public class CopyUatbs {
+    public static CopyUatbs newInstance() {
+        return new CopyUatbs();
+    }
+
     public void copyUatbs() {
         this.copyUatbs(); // Ambiguous call: which copyUatbs is meant?
     }
@@ -1833,11 +1835,11 @@ Here is what happens at each stage:
 | :--- | :--- | :--- |
 | **Stage 1: Source Discovery** | File intake and preprocessing | Resolves include dependencies and feeds raw UniBasic text into the pipeline. |
 | **Stage 2: The Lexer** | Streaming tokenization | Produces token stream: `[KEYWORD_SLEEP, IDENTIFIER("DURATION"), PLUS, NUMBER("5")]`. |
-| **Stage 3: The Parser** | Pratt expression parsing | Constructs Source AST node: `source.ast.Statement.Sleep(new Expression.Binary(new Expression.Variable("DURATION"), Operator.PLUS, new Expression.Constant(5)))`. |
+| **Stage 3: The Parser** | Pratt expression parsing | Constructs Source AST node: `source.ast.Statement.Sleep(new Expression.Binary(new Expression.Identifier("DURATION"), BinaryOperator.Plus, new Expression.IntegerLiteral(5)))`. |
 | **Stage 4: SEMA** | Semantic analysis and validation | Resolves variable bindings, verifies arity, and validates expression validity. Returns type-stamped Source AST. |
-| **Stage 5: The Transformer** | AST Lowering across domains | Lowers `Statement.Sleep` into `Statement.Call.Runtime` using `RuntimeCallCandidates.SleepCandidate`, mapping to `UnibasicRuntime.sleep(...)`. |
+| **Stage 5: The Transformer** | AST Lowering across domains | Lowers `Statement.Sleep` into `Statement.Call.Runtime` using `RuntimeCallCandidates.SleepCandidate`, mapping to `UnibasicOsRuntime.sleep(...)`. |
 | **Stage 6: The Fact Promoter** | Target domain adaptation | Detects whether `duration` is local or shared. If shared with an internal label, promotes it to an instance field; otherwise hoists declaration as `var duration`. |
-| **Stage 7: The Emitter** | Text serialization | `CallEmitter` wraps expressions into `FixedLayoutTemplate.runtimeCall`, `Emitter` appends `;`, and `Sink.Disk` writes the formatted line to disk: `UnibasicRuntime.sleep(duration + 5);`. |
+| **Stage 7: The Emitter** | Text serialization | `CallEmitter` wraps expressions into `FixedLayoutTemplate.runtimeCall`, `Emitter` appends `;`, and `Sink.Disk` writes the formatted line to disk: `UnibasicOsRuntime.sleep(duration.add(UnibasicValue.from(5)));`. |
 
 ---
 

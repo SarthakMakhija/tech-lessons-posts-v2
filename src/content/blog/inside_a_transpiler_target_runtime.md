@@ -19,7 +19,7 @@ UniBasic and Java reside on opposite ends of the language spectrum. UniBasic is 
 
 To bridge this chasm, the generated Java code relies on a dedicated target runtime library: an execution layer that emulates legacy dynamic semantics, delimiter-aware data structures, and built-in functions in Java.
 
-In this article, we explore why generated code requires a target runtime, how runtime calls are produced across the compilation pipeline, why hardcoding runtime calls in AST transformers is an architectural anti-pattern, and how candidate abstractions enable contract-first development and automated stub generation.
+In this article, we explore why generated code requires a target runtime, how runtime calls are produced across the transpilation pipeline, why hardcoding runtime calls in AST transformers is an architectural anti-pattern, and how candidate abstractions enable contract-first development and automated stub generation.
 
 ---
 
@@ -213,7 +213,7 @@ By trading speculative inference for mechanical anchors, the transpiler guarante
 
 ### Three Ways the Transpiler Emits Runtime Calls
 
-Not all runtime invocations serve the same architectural purpose. When compiling UniBasic into Java, the transpiler emits runtime calls through three distinct modalities depending on how the construct is parsed in the AST and executed at runtime:
+Not all runtime invocations serve the same architectural purpose. When transpiling UniBasic into Java, the transpiler emits runtime calls through three distinct modalities depending on how the construct is parsed in the AST and executed at runtime:
 
 <div class="not-prose my-8 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950 font-sans">
 <div class="border-b border-zinc-200 bg-zinc-50 px-4 py-2.5 text-xs font-semibold text-zinc-600 dark:border-zinc-850 dark:bg-zinc-900 dark:text-zinc-400">
@@ -381,7 +381,7 @@ fCustomers = UnibasicFileRuntime.openFile(UnibasicValue.from("CUSTOMERS"));
 
 ### How Runtime Code is Produced Across the Pipeline
 
-Runtime invocations do not appear out of thin air. They are the final result of a multi-stage compilation pipeline where source text is progressively validated, enriched, and lowered.
+Runtime invocations do not appear out of thin air. They are the final result of a multi-stage transpilation pipeline where source text is progressively validated, enriched, and lowered.
 
 Here is how source code moves through the transpiler stages into target runtime calls:
 
