@@ -913,12 +913,12 @@ Because our pipeline strictly separates **Source AST** analysis (SEMA) from **Ta
 
 This concludes our seven-part journey into building an industrial-grade transpiler:
 
-1. **[Transpiler Architecture](/en/blog/transpiler_architecture/):** The seven-stage pipeline converting legacy MultiValue UniBasic to idiomatic Java 21.
-2. **[Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/multi_pass_ast_rewriting_sema_and_fact_promotion/):** Traversing and reshaping syntax trees across language boundaries using immutable trees, SEMA, and Fact Promotion.
-3. **[Handling the Unhandleable: Eliminating GOTOs](/en/blog/handling_the_unhandleable_eliminating_gotos/):** Converting unstructured procedural jump patterns into structured loops, continues, labelled breaks, calls, and isolated state machines.
-4. **[Foundations of an Industrial Transpiler](/en/blog/foundations_of_an_industrial_transpiler/):** Engineering discipline, dumb emitters, and decoupled target runtimes.
-5. **[The Target Runtime for Transpiled Code](/en/blog/building_the_target_runtime/):** Emulating dynamic string-number duality, pass-by-reference cells, and candidate decoupling.
-6. **[Observability in Transpilers: Parser Tracing](/en/blog/observability_in_transpilers_parser_tracing/):** Turning parser debugging into a deterministic science with span-based tracing.
-7. **[Transpiling at Enterprise Scale](/en/blog/transpiling_at_enterprise_scale/):** Absorbing messy filesystems, ghost dependencies, JVM bytecode limits, and domain preservation across 14,000 files.
+1. **[Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/):** The seven-stage pipeline converting legacy MultiValue UniBasic to idiomatic Java 21.
+2. **[Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/):** Traversing and reshaping syntax trees across language boundaries using immutable trees, SEMA, and Fact Promotion.
+3. **[Handling the Unhandleable: Eliminating GOTOs](/en/blog/inside_a_transpiler_eliminating_gotos/):** Converting unstructured procedural jump patterns into structured loops, continues, labelled breaks, calls, and isolated state machines.
+4. **[Foundations of an Industrial Transpiler](/en/blog/inside_a_transpiler_foundations/):** Engineering discipline, dumb emitters, and decoupled target runtimes.
+5. **[The Target Runtime for Transpiled Code](/en/blog/inside_a_transpiler_target_runtime/):** Emulating dynamic string-number duality, pass-by-reference cells, and candidate decoupling.
+6. **[Observability in Transpilers: Parser Tracing](/en/blog/inside_a_transpiler_parser_tracing/):** Turning parser debugging into a deterministic science with span-based tracing.
+7. **[Transpiling at Enterprise Scale](/en/blog/inside_a_transpiler_enterprise_scale/):** Absorbing messy filesystems, ghost dependencies, JVM bytecode limits, and domain preservation across 14,000 files.
 
 Building a transpiler capable of modernizing millions of lines of legacy enterprise software is one of the most demanding challenges in software engineering. When your architecture honors strict stage boundaries, treats syntax trees as immutable records, and isolates language models, **every legacy challenge becomes solvable**.

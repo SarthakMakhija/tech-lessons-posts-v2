@@ -126,7 +126,7 @@ Because UniBasic lacks a native module system or namespace encapsulation, a prog
 
 Crucially, inlining text presents a diagnostic challenge: when a 150-line program expands into a **4,000+ line inlined monolith**, debugging a syntax failure at line 3,240 becomes nearly impossible with standard tools. A raw exception tells you the token that failed, but provides zero context on which parent statement got lost, what branch was taken, or which include file introduced the broken syntax.
 
-Rather than complicating the discovery layer with fragile line-mapping tables, we solve this diagnostic challenge downstream using **Parser Tracing** (explored in depth in [Part 6: Observability in Transpilers: Parser Tracing](/en/blog/observability_in_transpilers_parser_tracing/)). By treating parser rules as hierarchical spans, the parser records its exact execution trace, turning a 4,000-line monolith mystery into an actionable diagnostic tree that pinpoints the exact failing rule and context in seconds.
+Rather than complicating the discovery layer with fragile line-mapping tables, we solve this diagnostic challenge downstream using **Parser Tracing** (explored in depth in [Part 6: Observability in Transpilers: Parser Tracing](/en/blog/inside_a_transpiler_parser_tracing/)). By treating parser rules as hierarchical spans, the parser records its exact execution trace, turning a 4,000-line monolith mystery into an actionable diagnostic tree that pinpoints the exact failing rule and context in seconds.
 
 ---
 
@@ -625,7 +625,7 @@ final class StatementParserRegistry {
 }
 ```
 
-This code snippet is simplified for clarity. In the production transpiler, `StatementParserRegistry` also serves as the single integration point for parser observability. Instead of registering bare suppliers, every parser is wrapped in a tracing decorator (`traced(IfParser.class, ...)`). This decorator automatically opens and closes hierarchical spans on a shared `ParserTrace`, recording exact token positions upon entry and exit. When a syntax failure occurs thousands of lines deep, this tracing layer produces an actionable diagnostic tree showing every enclosing parser that was active at the time of failure. We explore this span-based diagnostic system in depth in [Part 6: Observability in Transpilers: Parser Tracing](/en/blog/observability_in_transpilers_parser_tracing/).
+This code snippet is simplified for clarity. In the production transpiler, `StatementParserRegistry` also serves as the single integration point for parser observability. Instead of registering bare suppliers, every parser is wrapped in a tracing decorator (`traced(IfParser.class, ...)`). This decorator automatically opens and closes hierarchical spans on a shared `ParserTrace`, recording exact token positions upon entry and exit. When a syntax failure occurs thousands of lines deep, this tracing layer produces an actionable diagnostic tree showing every enclosing parser that was active at the time of failure. We explore this span-based diagnostic system in depth in [Part 6: Observability in Transpilers: Parser Tracing](/en/blog/inside_a_transpiler_parser_tracing/).
 
 **Simple Parsers versus Compound Parsers**
 
@@ -1380,12 +1380,12 @@ Notice that `SleepTransformer` does not hardcode class names or method strings l
 
 In naive transpiler designs, transformers often embed ad-hoc method strings directly into generated calls. This creates severe technical debt: runtime method names and signatures become scattered across dozens of transformer classes. If the runtime team renames a method or alters a parameter type, the transpiler silently generates broken Java code.
 
-To prevent this coupling, every construct that requires runtime assistance delegates to our **[Target Runtime Library](/en/blog/building_the_target_runtime/)** through a structured two-layer abstraction:
+To prevent this coupling, every construct that requires runtime assistance delegates to our **[Target Runtime Library](/en/blog/inside_a_transpiler_target_runtime/)** through a structured two-layer abstraction:
 
 1. **Typed Call Candidates (`RuntimeCallCandidates`):** Every operation requiring runtime support is modeled as an immutable Java record (such as `RuntimeCallCandidates.SleepCandidate(duration)` or `ConvertCandidate(variable, search, replace)`). The transformer simply packages its lowered expressions into this record.
 2. **Centralized Resolution (`RuntimeCallFactory`):** The transformer passes the candidate to `runtimeCallFactory.resolve(candidate)`. The factory looks up the candidate in a centralized catalog (`RuntimeCallMappings`), validates argument counts and type bindings, and constructs the strongly-typed `Statement.Call.Runtime` node.
 
-This candidate-driven pattern keeps transformers completely decoupled from runtime implementation details. Furthermore, as discussed in [Building the Target Runtime: Contract-First Development and Automated Stub Generation](/en/blog/building_the_target_runtime/#contract-first-development-and-automated-stub-generation), this centralized registry acts as a single source of truth: our build tools use Java reflection to inspect all `RuntimeCallCandidates` records and automatically generate the Java interface stubs and contracts for the runtime library team, eliminating any possibility of interface drift.
+This candidate-driven pattern keeps transformers completely decoupled from runtime implementation details. Furthermore, as discussed in [Building the Target Runtime: Contract-First Development and Automated Stub Generation](/en/blog/inside_a_transpiler_target_runtime/#contract-first-development-and-automated-stub-generation), this centralized registry acts as a single source of truth: our build tools use Java reflection to inspect all `RuntimeCallCandidates` records and automatically generate the Java interface stubs and contracts for the runtime library team, eliminating any possibility of interface drift.
 
 ---
 
@@ -1858,4 +1858,4 @@ Building a production-grade transpiler capable of converting millions of lines o
 
 Now that we have explored the end-to-end architecture of the transpiler pipeline, the next article takes a deep dive into the engine room of tree transformations:
 
-Continue reading with [Inside a Transpiler (Part 2): Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/multi_pass_ast_rewriting_sema_and_fact_promotion/), where we explore how immutable ASTs, structural sharing, SEMA, and Fact Promotion bridge legacy procedural semantics and modern JVM constraints.
+Continue reading with [Inside a Transpiler (Part 2): Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/), where we explore how immutable ASTs, structural sharing, SEMA, and Fact Promotion bridge legacy procedural semantics and modern JVM constraints.

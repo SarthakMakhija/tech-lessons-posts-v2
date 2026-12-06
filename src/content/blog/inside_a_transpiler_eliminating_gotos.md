@@ -9,7 +9,7 @@ draft: false
 caption: "Inside a Transpiler (Part 3): Handling the Unhandleable: Eliminating GOTOs"
 ---
 
-In [Part 2: Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/multi_pass_ast_rewriting_sema_and_fact_promotion/), we explored how our transpiler bridges legacy UniBasic and modern Java across two separate AST rewriting stages: **Semantic Analysis (SEMA)** on the Source AST, and **Fact Promotion** on the Target AST.
+In [Part 2: Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/), we explored how our transpiler bridges legacy UniBasic and modern Java across two separate AST rewriting stages: **Semantic Analysis (SEMA)** on the Source AST, and **Fact Promotion** on the Target AST.
 
 Once you separate Source AST cleanup from Target AST fixes, most language differences (like swapping constant names, adjusting 1-based arrays to 0-based arrays, or hoisting variable declarations) are straightforward to handle.
 
@@ -460,4 +460,4 @@ At first, migrating thousands of legacy files full of `GOTO`s to Java looks impo
 * **Use Ordered Micro-Passes:** Fourteen ordered passes inside `GotoAnalyser` solve one small jump shape at a time on immutable ASTs.
 * **Keep `GOTO`s Out of Stage 5:** Every `Statement.Goto` is eliminated inside SEMA, so the Transformer only ever lowers structured control flow.
 
-With the Source AST cleanly structured, continue reading with **[Inside a Transpiler (Part 4): Foundations of an Industrial Transpiler](/en/blog/foundations_of_an_industrial_transpiler/)** to see the core design principles (two-tier ASTs, dumb emitters, candidate decoupling, and engineering discipline) that kept the codebase healthy as it grew.
+With the Source AST cleanly structured, continue reading with **[Inside a Transpiler (Part 4): Foundations of an Industrial Transpiler](/en/blog/inside_a_transpiler_foundations/)** to see the core design principles (two-tier ASTs, dumb emitters, candidate decoupling, and engineering discipline) that kept the codebase healthy as it grew.

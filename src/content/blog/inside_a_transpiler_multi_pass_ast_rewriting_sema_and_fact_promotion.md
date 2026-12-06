@@ -9,7 +9,7 @@ draft: false
 caption: "Inside a Transpiler (Part 2): Multi-Pass AST Rewriting: SEMA and Fact Promotion"
 ---
 
-In [Part 1: Transpiler Architecture](/en/blog/transpiler_architecture/), we toured the seven-stage compilation pipeline that converts legacy UniBasic code into structured Java 21. We saw that transforming an archaic, dynamically typed procedural language into clean, statically typed object-oriented code requires far more than parsing and string templating.
+In [Part 1: Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/), we toured the seven-stage compilation pipeline that converts legacy UniBasic code into structured Java 21. We saw that transforming an archaic, dynamically typed procedural language into clean, statically typed object-oriented code requires far more than parsing and string templating.
 
 The actual intelligence of the transpiler lives in its **multi-pass AST rewriting engine**. 
 
@@ -92,7 +92,7 @@ So why did we explicitly choose standard, heap-allocated polymorphic Java record
     <span class="text-xs font-bold tracking-wider text-amber-900 uppercase">Avoiding Accidental Complexity</span>
   </div>
   <p class="text-[14.5px] text-zinc-700 leading-relaxed mb-0">
-    Contiguous arena buffers add substantial engineering complexity because references must be tracked as manual offsets or indices within a pre-allocated memory pool. When you are already tackling the immense challenge of reverse-engineering an undocumented legacy language across 14,000 production files, managing low-level buffer offsets adds unnecessary cognitive burden. <strong>We felt that developer velocity, model flexibility, and type safety vastly outweighed CPU cache optimizations.</strong> With our current design (<a href="/en/blog/transpiler_architecture/" class="underline font-medium text-amber-900 hover:text-amber-700">covered in Part 1</a>), we are able to transpile 14,000 files in 75 to 80 seconds, including the time to write those files to disk.
+    Contiguous arena buffers add substantial engineering complexity because references must be tracked as manual offsets or indices within a pre-allocated memory pool. When you are already tackling the immense challenge of reverse-engineering an undocumented legacy language across 14,000 production files, managing low-level buffer offsets adds unnecessary cognitive burden. <strong>We felt that developer velocity, model flexibility, and type safety vastly outweighed CPU cache optimizations.</strong> With our current design (<a href="/en/blog/inside_a_transpiler_architecture/" class="underline font-medium text-amber-900 hover:text-amber-700">covered in Part 1</a>), we are able to transpile 14,000 files in 75 to 80 seconds, including the time to write those files to disk.
   </p>
 </div>
 
@@ -791,4 +791,4 @@ By structuring the transpiler around two distinct, multi-pass rewrite pipelines 
 
 While general statement rewriting and scope hoisting handle routine procedural logic, legacy codebases hide far more dangerous control flow constructs: **unstructured GOTOs and GOSUB spaghetti**. 
 
-In the next article, **[Inside a Transpiler (Part 3): Handling the Unhandleable: Eliminating GOTOs](/en/blog/handling_the_unhandleable_eliminating_gotos/)**, we will dive into the algorithmic centerpiece of our transpiler: the 14-pass `GotoAnalyser` that transforms arbitrary label jumps into structured loops, continues, breaks, and state machines without resorting to bytecode manipulation.
+In the next article, **[Inside a Transpiler (Part 3): Handling the Unhandleable: Eliminating GOTOs](/en/blog/inside_a_transpiler_eliminating_gotos/)**, we will dive into the algorithmic centerpiece of our transpiler: the 14-pass `GotoAnalyser` that transforms arbitrary label jumps into structured loops, continues, breaks, and state machines without resorting to bytecode manipulation.

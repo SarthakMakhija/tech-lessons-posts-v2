@@ -124,7 +124,7 @@ In UniBasic, loops begin with the `LOOP` keyword and must conclude with `REPEAT`
 
 On line 4, the developer mistakenly wrote `END` instead of `REPEAT`.
 
-Here is how our parser processes this program using the architecture introduced in [Part 4: Foundations of an Industrial Transpiler](/en/blog/foundations_of_an_industrial_transpiler/#12-composable-statement-dispatch-parsers--transformers):
+Here is how our parser processes this program using the architecture introduced in [Part 4: Foundations of an Industrial Transpiler](/en/blog/inside_a_transpiler_foundations/#12-composable-statement-dispatch-parsers--transformers):
 
 Recall that `StatementParser` dispatches statements modularly via `StatementParserRegistry`:
 * It inspects the token type at the cursor and queries the registry.
@@ -359,7 +359,7 @@ public class IfParser {
 
 Multiplying this across 60+ statement parsers would pollute grammar rules with repetitive ceremony, invite missed `closeSpan` bugs, and tightly couple every parser class to the tracing subsystem.
 
-Instead, we leveraged the **modular statement registry** introduced in [Pillar 1](/en/blog/foundations_of_an_industrial_transpiler/#12-composable-statement-dispatch-parsers--transformers).
+Instead, we leveraged the **modular statement registry** introduced in [Pillar 1](/en/blog/inside_a_transpiler_foundations/#12-composable-statement-dispatch-parsers--transformers).
 
 In `StatementParserRegistry`, all statement parsers are registered in a single central map:
 
@@ -452,4 +452,4 @@ When modernizing thousands of undocumented legacy files, treating the compiler f
 
 By treating parser executions as observability spans and decoupling tracing into `StatementParserRegistry`, we transformed parser debugging from guesswork into a deterministic science.
 
-In the final installment of this series, we will examine: **[Inside a Transpiler (Part 7): Transpiling at Enterprise Scale](/en/blog/transpiling_at_enterprise_scale/)**, exploring real-world validation against 14,000+ programs, gap tracking, and practical takeaways from modernizing enterprise systems.
+In the final installment of this series, we will examine: **[Inside a Transpiler (Part 7): Transpiling at Enterprise Scale](/en/blog/inside_a_transpiler_enterprise_scale/)**, exploring real-world validation against 14,000+ programs, gap tracking, and practical takeaways from modernizing enterprise systems.

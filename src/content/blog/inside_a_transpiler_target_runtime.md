@@ -788,4 +788,4 @@ By isolating runtime mapping definitions in `RuntimeCallMappings`, wrapping comp
 * **A unified, decoupled runtime interface** free of hardcoded strings or brittle signatures.
 * **Automated stub generation** that enabled parallel, contract-first development across transpiler and runtime teams.
 
-In the next article of this series, we will examine: **[Inside a Transpiler (Part 6): Observability in Transpilers: Parser Tracing](/en/blog/observability_in_transpilers_parser_tracing/)**, exploring how span-based tracing, diagnostics, and grammar disambiguation bring deep observability to recursive-descent parsers.
+In the next article of this series, we will examine: **[Inside a Transpiler (Part 6): Observability in Transpilers: Parser Tracing](/en/blog/inside_a_transpiler_parser_tracing/)**, exploring how span-based tracing, diagnostics, and grammar disambiguation bring deep observability to recursive-descent parsers.
