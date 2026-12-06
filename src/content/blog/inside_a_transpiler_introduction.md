@@ -47,7 +47,52 @@ RETURN
 5. **Labels as jump targets:** `PRINT.TOTAL:` is not a function with its own scope; it is merely an address marker in the program.
 6. **String-number coercion:** The string `"0"` is implicitly coerced to a number to perform addition.
 
+> **Dynamic Multi-Value Fields (`<...>`) vs. Dimensioned Arrays (`(...)`):** In UniBasic, angle brackets (`RECORD<1, 2>`) slice fields, values, and subvalues inside a delimiter-separated string, whereas `DIM SCORES(10)` and `SCORES(1)` declare and index a fixed-size array (`UnibasicValue[]`). Because `SCORES(1)` looks syntactically identical to a function call, separating dimensioned array lookups from calls is one of Semantic Analysis's first jobs.
+
 Because Java is a statically typed language, the transpiler must bridge the divide between UniBasic's dynamic variables and Java's rigid type system. While our target runtime provides an impedance-matching value box (`UnibasicValue`) for dynamic string-number duality, certain constructs require exact static types (such as dimensioned arrays and command execution results). To bridge this divide, the transpiler performs whole-program **type binding and cross-program type propagation**, constructing per-program symbol tables and propagating types across subroutine call boundaries until reaching a stable fixpoint.
+
+#### What Does the Generated Java Look Like?
+
+Before diving into the architecture, look at one small end-to-end example from our integration tests (`COUNT.UP`):
+
+```basic
+COUNTER = 0
+GOSUB INCREMENT
+PRINT COUNTER
+
+INCREMENT:
+    COUNTER = COUNTER + 1
+RETURN
+```
+
+The transpiler produces the following Java class:
+
+```java
+package com.generated;
+
+import com.unibasic.runtime.*;
+
+public class CountUp {
+    private UnibasicValue counter = UnibasicValue.from("");
+
+    public static CountUp newInstance() {
+        return new CountUp();
+    }
+
+    public void countUp() {
+        this.counter = UnibasicValue.from(0);
+        this.increment();
+        UnibasicTerminalRuntime.println(this.counter);
+        this.increment(); // UniBasic falls through into INCREMENT at the end
+    }
+
+    private void increment() {
+        this.counter = this.counter.add(UnibasicValue.from(1));
+    }
+}
+```
+
+Even in seven lines of UniBasic, you can already see several core mechanics at work: `counter` becomes an instance field because the main routine and `INCREMENT` share it, the `INCREMENT:` label becomes a private method (`increment()`), fall-through execution at the end of the main code is preserved explicitly, and dynamic arithmetic lowers to `UnibasicValue`.
 
 ### The Mission: Transpiling 14,000+ Files
 

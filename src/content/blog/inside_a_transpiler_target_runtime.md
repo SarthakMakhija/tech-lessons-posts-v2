@@ -19,7 +19,9 @@ UniBasic and Java reside on opposite ends of the language spectrum. UniBasic is 
 
 To bridge this chasm, the generated Java code relies on a dedicated target runtime library: an execution layer that emulates legacy dynamic semantics, delimiter-aware data structures, and built-in functions in Java.
 
-In this article, we explore why generated code requires a target runtime, how runtime calls are produced across the transpilation pipeline, why hardcoding runtime calls in AST transformers is an architectural anti-pattern, and how candidate abstractions enable contract-first development and automated stub generation.
+In this article, we explore why generated code requires a target runtime, how `UnibasicValue` preserves legacy semantics, how runtime calls are produced across the transpilation pipeline, why hardcoding runtime calls in AST transformers is an architectural anti-pattern, and how candidate abstractions enable contract-first development and automated stub generation.
+
+> *Joining mid-series?* See [Part 1: Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/) for the 7-stage pipeline overview and [Part 2: Multi-Pass AST Rewriting](/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/) for how SEMA and Fact Promotion transform the Source and Target ASTs.
 
 ---
 
@@ -207,7 +209,53 @@ Matrix parsing statement anchors destination identifier as a dimensioned array.
 </div>
 </div>
 
-By trading speculative inference for mechanical anchors, the transpiler guarantees predictable compilation while maintaining complete runtime compatibility with legacy UniBasic semantics.
+By trading speculative inference for mechanical anchors, the transpiler guarantees predictable Java compilation while maintaining complete runtime compatibility with legacy UniBasic semantics.
+
+---
+
+### Inside `UnibasicValue`
+
+Because almost every UniBasic variable binds to `UnibasicValue`, this single runtime class carries the weight of UniBasic's dynamic execution rules. Rather than maintaining separate `String` and `BigDecimal` fields that can drift out of sync, `UnibasicValue` stores one canonical `String content` (`null` until assigned, reading as `""` everywhere) and interprets it on demand:
+
+```java
+// Note: Helper normalization and division methods trimmed for brevity
+public class UnibasicValue {
+    private static final Pattern NUMERIC_TEXT = Pattern.compile("[+-]?(\\d+\\.?\\d*|\\.\\d+)");
+    private String content; // null while unassigned
+
+    public UnibasicValue add(UnibasicValue arg) {
+        return from(numericValueOf(content()).add(numericValueOf(normalize(arg))));
+    }
+
+    private int compareTo(UnibasicValue arg) {
+        String ownContent = content();
+        String otherContent = normalize(arg);
+        if (isNumeric(ownContent) && isNumeric(otherContent)) {
+            return new BigDecimal(ownContent).compareTo(new BigDecimal(otherContent));
+        }
+        return ownContent.compareTo(otherContent);
+    }
+
+    public boolean isTruthy() {
+        String ownContent = content();
+        if (isNumeric(ownContent)) {
+            return new BigDecimal(ownContent).signum() != 0;
+        }
+        return !ownContent.isEmpty();
+    }
+
+    public void set(UnibasicValue arg) {
+        content = normalize(arg);
+    }
+}
+```
+
+Four UniBasic behaviors fall directly out of this compact design:
+
+* **String-number duality with exact `BigDecimal` math:** Arithmetic coerces empty or non-numeric strings to `0` (`add`, `subtract`, `multiply`, with `divide` rounding half-up to four decimal places to match UniBasic's default `PRECISION`).
+* **Numeric vs. lexicographic comparisons:** If both operands match `NUMERIC_TEXT`, `compareTo` compares them numerically (`"007"` equals `7`); otherwise it compares strings directly (`""` does *not* equal `0`).
+* **UniBasic truthiness (`isTruthy`):** Non-zero numbers (`"1"`, `"-3"`) and non-empty strings (`"ABC"`) are truthy; `0`, `"0.0"`, and `""` are falsy.
+* **Pass-by-reference mutation (`set`):** Assigning to a subroutine parameter mutates `content` inside the shared `UnibasicValue` instance in place rather than rebinding a local Java reference, preserving caller visibility.
 
 ---
 

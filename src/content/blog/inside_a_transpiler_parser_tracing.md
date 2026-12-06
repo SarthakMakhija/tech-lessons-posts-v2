@@ -19,6 +19,8 @@ Stepping through thousands of tokens in an interactive debugger quickly paralyze
 
 In this article, we explore how we brought observability into transpiler engineering: treating parser executions as hierarchical spans, sealing in-flight spans on failure, and generating diagnostic reports that pinpoint parser bugs in seconds.
 
+> *Joining mid-series?* See [Part 1: Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/#stage-1-source-discovery) for the full 7-stage pipeline and Source Discovery contract, and [Part 4: Foundations of an Industrial Transpiler](/en/blog/inside_a_transpiler_foundations/#12-composable-statement-dispatch-parsers--transformers) for modular statement parsing.
+
 ---
 
 ### Source Discovery: Inlining Include Files into 4,000-Line Monoliths

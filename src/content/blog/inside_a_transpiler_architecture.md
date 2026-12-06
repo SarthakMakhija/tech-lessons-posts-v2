@@ -16,12 +16,18 @@ When developers first approach legacy modernization, it is tempting to view a tr
 ```basic
 PRINT "CUSTOMER NAME: " : NAME
 ```
-translates easily enough to:
+translates in a naive prototype to:
 ```java
+// Naive syntax-only guess (ignores UniBasic value semantics and shared state)
 System.out.println("CUSTOMER NAME: " + name);
 ```
+whereas preserving actual UniBasic runtime behavior produces something quite different:
+```java
+// Actual transpiled output
+UnibasicTerminalRuntime.println(UnibasicValue.from("CUSTOMER NAME: ").concat(this.name));
+```
 
-In an industrial codebase, this illusion vanishes within the first five minutes. 
+In an industrial codebase, the text-substitution illusion vanishes within the first five minutes. 
 
 UniBasic programs do not look like clean, linear scripts. They are procedural programs filled with universal pass-by-reference subroutine calls, untyped variables that fluidly coerce between numbers and strings, multi-value dynamic arrays (`@FM`, `@VM`, `@SM`), global shared memory segments (`COMMON` blocks), and arbitrary jumps (`GOTO`, `GOSUB`, `ON GOTO`). 
 
