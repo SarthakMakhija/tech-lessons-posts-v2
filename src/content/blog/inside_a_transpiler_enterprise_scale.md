@@ -5,7 +5,8 @@ description: "Solving 64 KB JVM bytecode limits (Code too large), ghost calls, c
 pubDate: 2026-11-28
 weight: 7
 tags: ["Compilers", "Transpiler", "Java", "JVM", "Bytecode", "Legacy code", "Architecture"]
-draft: false
+draft: true
+comingSoon: true
 caption: "Inside a Transpiler (Part 7): Transpiling at Enterprise Scale"
 ---
 

@@ -1,10 +1,18 @@
 // @ts-check
+import fs from 'node:fs';
 import { defineConfig } from 'astro/config';
 
 import react from '@astrojs/react';
 import tailwindcss from '@tailwindcss/vite';
 import mdx from '@astrojs/mdx';
 import sitemap from '@astrojs/sitemap';
+
+const comingSoonUrls = new Set(
+  fs.readdirSync('./src/content/blog')
+    .filter((file) => file.endsWith('.md'))
+    .filter((file) => /^comingSoon:\s*true\b/m.test(fs.readFileSync(`./src/content/blog/${file}`, 'utf8')))
+    .map((file) => `https://tech-lessons.in/en/blog/${file.replace(/\.md$/, '')}/`)
+);
 
 import remarkDirective from 'remark-directive';
 import { remarkHighlight } from './src/plugins/remark-highlight.mjs';
@@ -26,7 +34,9 @@ export default defineConfig({
     mdx({
       remarkPlugins: [remarkDirective, remarkHighlight, remarkMermaid],
     }),
-    sitemap(),
+    sitemap({
+      filter: (page) => !comingSoonUrls.has(page),
+    }),
   ],
 
   markdown: {

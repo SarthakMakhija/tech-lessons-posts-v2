@@ -13,6 +13,7 @@ interface Props {
 	pubDate?: Date;
 	author?: string;
 	tags?: string[];
+	noindex?: boolean;
 }
 
 const {
@@ -23,6 +24,7 @@ const {
 	pubDate,
 	author,
 	tags,
+	noindex,
 } = Astro.props;
 ---
 
@@ -37,6 +39,7 @@ const {
 			pubDate={pubDate}
 			author={author}
 			tags={tags}
+			noindex={noindex}
 		/>
 	</head>
 	<body

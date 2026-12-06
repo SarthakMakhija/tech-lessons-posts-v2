@@ -14,7 +14,10 @@ export async function getStaticPaths() {
 type Props = CollectionEntry<"blog">;
 
 const post = Astro.props;
-const { Content, headings } = await post.render();
+const isComingSoon = post.data.comingSoon === true;
+const rendered = isComingSoon ? null : await post.render();
+const Content = rendered?.Content;
+const headings = rendered?.headings ?? [];
 
 // Related Posts Logic
 const allPosts = await getCollection("blog", ({ data }) => {
@@ -85,8 +88,8 @@ const lsmPromoSlugs = new Set([
     "patterns_of_lsm_storage_engines",
 ]);
 
-const showLsmPromo = lsmPromoSlugs.has(post.slug);
-const wordCount = post.body ? post.body.trim().split(/\s+/).length : 0;
+const showLsmPromo = !isComingSoon && lsmPromoSlugs.has(post.slug);
+const wordCount = !isComingSoon && post.body ? post.body.trim().split(/\s+/).length : 0;
 const readingMinutes = Math.max(1, Math.round(wordCount / 220));
 ---
 
@@ -94,12 +97,62 @@ const readingMinutes = Math.max(1, Math.round(wordCount / 220));
     title={post.data.title}
     description={post.data.description || post.data.title}
     image={post.data.heroImage}
-    type="article"
+    type={isComingSoon ? "website" : "article"}
     pubDate={post.data.pubDate}
     author={post.data.author}
     tags={post.data.tags}
+    noindex={isComingSoon}
 >
     <article class="max-w-[1280px] mx-auto min-w-0">
+        {
+            isComingSoon ? (
+                <div class="max-w-[800px]">
+                    <header class="mb-10">
+                        <h1 class="text-[36px] md:text-[44px] font-sans font-extrabold text-black leading-[1.2] mb-4 tracking-tight">
+                            {post.data.title}
+                        </h1>
+                    </header>
+
+                    <div class="rounded-2xl border border-zinc-200 bg-zinc-50/70 p-6 md:p-8 font-sans shadow-xs space-y-5">
+                        <div class="inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-mono font-bold uppercase tracking-wider text-indigo-700">
+                            <span>Coming Soon · Upcoming Installment</span>
+                        </div>
+
+                        <p class="text-[16px] text-zinc-700 leading-relaxed m-0">
+                            This installment is not published yet. Follow along as new parts of the{" "}
+                            <strong class="text-zinc-900">Inside a Transpiler</strong> series go live.
+                        </p>
+
+                        {
+                            post.data.description && (
+                                <div class="rounded-xl border border-zinc-200/80 bg-white p-4">
+                                    <div class="text-xs font-mono font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
+                                        What it covers
+                                    </div>
+                                    <p class="text-[15px] text-zinc-800 leading-relaxed m-0">
+                                        {post.data.description}
+                                    </p>
+                                </div>
+                            )
+                        }
+
+                        <div class="flex flex-wrap gap-3 pt-2">
+                            <a
+                                href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap"
+                                class="inline-flex items-center justify-center rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-mono font-medium text-white hover:bg-zinc-700 transition-colors"
+                            >
+                                View Series Roadmap →
+                            </a>
+                            <a
+                                href="/en/blog/inside_a_transpiler_architecture/"
+                                class="inline-flex items-center justify-center rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-mono font-medium text-zinc-800 hover:border-zinc-400 hover:text-black transition-colors"
+                            >
+                                Read Part 1: Architecture
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            ) : (
         <div class="lg:grid lg:grid-cols-[1fr_240px] lg:gap-12 items-start">
             <div class="min-w-0">
                 <!-- Article Header -->
@@ -178,7 +231,7 @@ const readingMinutes = Math.max(1, Math.round(wordCount / 220));
             [&_pre]:p-6 [&_pre]:rounded-lg [&_pre]:overflow-x-auto [&_pre]:my-8
             [&_code]:font-mono [&_code]:text-[14px] [&_code]:leading-relaxed"
                 >
-                    <Content />
+                    {Content && <Content />}
                 </div>
 
                 <!-- Promotional Callout for LSM Course -->
@@ -305,5 +358,7 @@ const readingMinutes = Math.max(1, Math.round(wordCount / 220));
                 )
             }
         </div>
+            )
+        }
     </article>
 </Layout>

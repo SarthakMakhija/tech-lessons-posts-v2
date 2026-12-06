@@ -5,7 +5,8 @@ description: "Why transpiled Java needs a target runtime: dynamic string-number 
 pubDate: 2026-11-25
 weight: 1
 tags: ["Compilers", "Transpiler", "Architecture", "Java", "Runtime"]
-draft: false
+draft: true
+comingSoon: true
 caption: "Inside a Transpiler (Part 5): The Target Runtime for Transpiled Code"
 ---
 
