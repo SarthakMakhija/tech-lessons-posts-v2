@@ -260,7 +260,7 @@ Because they operate in entirely different linguistic universes.
       <div class="w-9 h-9 rounded-full bg-purple-100 border border-purple-200 flex items-center justify-center text-purple-700 shadow-xs">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"></path></svg>
       </div>
-      <span class="text-[10px] font-mono font-bold uppercase text-purple-700 mt-1">Lowering</span>
+      <span class="text-[10px] font-mono font-bold uppercase text-purple-700 mt-1">Transform</span>
     </div>
     <div class="lg:col-span-5 p-5 rounded-xl border border-emerald-200 bg-white shadow-xs">
       <div class="flex items-center justify-between mb-3">
@@ -308,9 +308,9 @@ SEMA understands UniBasic's quirks:
 SEMA knows *everything* about UniBasic and *zero* about Java. It has no concept of Java classes, bytecode limits, visibility modifiers, or `var` declarations.
 
 #### The Purpose of Fact Promotion (Target AST Domain)
-Fact Promotion lives strictly in `com.unibasictojava.transpiler.target.ast.*`. Its mission is to **shape the lowered Java AST to satisfy strict Java compiler and JVM execution rules**.
+Fact Promotion lives strictly in `com.unibasictojava.transpiler.target.ast.*`. Its mission is to **shape the transformed Java AST to satisfy strict Java compiler and JVM execution rules**.
 
-Once the Transformer lowers the Source AST into a raw Java AST, that raw Java code is not yet compilable. Fact Promotion resolves the target language constraints:
+Once the Transformer converts the Source AST into a raw Java AST, that raw Java code is not yet compilable. Fact Promotion resolves the target language constraints:
 * **Lexical Scope Reconstruction:** UniBasic has no block scoping; variables assigned inside an `IF` block are visible across the entire program. Fact Promotion hoists declarations so the emitted Java compiles.
 * **Instance Field Promotion:** Variables accessed across multiple internal subroutines or labels must become class-level instance fields rather than local variables.
 * **Bytecode Limit Splitting (`LongClassSplitter`):** The JVM enforces a hard limit of 65,535 bytes of bytecode per method. Massive legacy subroutines with thousands of lines are analyzed and partitioned into chained private methods.
@@ -621,7 +621,7 @@ In Java, method arguments are always passed by value. When an object is passed t
 If the transpiler naively translates `CUSTOMER.RECORD = READ.RESULT` into a direct Java assignment:
 
 ```java
-// Lowered subroutine method
+// Transformed subroutine method
 public void loadCustomer(UnibasicValue customerRecord) {
     customerRecord = readResult; // Only reassigns the local parameter variable!
 }
@@ -660,9 +660,9 @@ public sealed interface Statement {
 }
 ```
 
-When lowering transformers process UniBasic source statements, every construct that writes to a variable (such as direct assignments, `READ` statements, `OPEN`, `INPUT`, or `REMOVE`) produces a standard `Statement.Assignment(target, value)` node.
+When statement transformers process UniBasic source statements, every construct that writes to a variable (such as direct assignments, `READ` statements, `OPEN`, `INPUT`, or `REMOVE`) produces a standard `Statement.Assignment(target, value)` node.
 
-Lowering transformers do not need to track whether the assignment target happens to be a subroutine parameter. Instead, Fact Promotion isolates this target-language concern into a single, dedicated pass: `ParameterAssignmentRewriter`.
+Statement transformers do not need to track whether the assignment target happens to be a subroutine parameter. Instead, Fact Promotion isolates this target-language concern into a single, dedicated pass: `ParameterAssignmentRewriter`.
 
 #### The Rewriter: `ParameterAssignmentRewriter`
 
@@ -771,8 +771,8 @@ customerRecord.set(readResult);
 #### Why Fact Promotion Is the Natural Home for Parameter Rewriting
 
 Handling this transformation in Fact Promotion rather than during initial translation provides several advantages:
-* **Decoupled Lowering:** The parser and statement transformers focus entirely on mapping individual UniBasic operations to target syntax. They do not need to track method parameter signatures or scope tables.
-* **Uniform Coverage Across All Write Operations:** UniBasic can mutate variables through direct assignments, database reads (`READ`), file operations (`OPEN`), terminal inputs (`INPUT`), or list extractions (`REMOVE`). Because all these operations lower to standard `Statement.Assignment` nodes, `ParameterAssignmentRewriter` intercepts every write uniformly in a single visitor method.
+* **Decoupled Transformation:** The parser and statement transformers focus entirely on mapping individual UniBasic operations to target syntax. They do not need to track method parameter signatures or scope tables.
+* **Uniform Coverage Across All Write Operations:** UniBasic can mutate variables through direct assignments, database reads (`READ`), file operations (`OPEN`), terminal inputs (`INPUT`), or list extractions (`REMOVE`). Because all these operations transform into standard `Statement.Assignment` nodes, `ParameterAssignmentRewriter` intercepts every write uniformly in a single visitor method.
 * **Preserving Clean Mental Models:** SEMA preserves legacy UniBasic semantics, whereas Fact Promotion resolves JVM execution semantics. Converting variable rebinding into shared container mutation is purely a target language concern, making Fact Promotion its ideal home.
 
 ---

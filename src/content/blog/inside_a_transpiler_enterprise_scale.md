@@ -84,7 +84,7 @@ This code compiles cleanly, but it fails the human maintainability test:
 
 ### Hurdle 4: The 8,000+ Line Monolith Without Labels
 
-In UniBasic, subroutines often contained internal label blocks invoked via `GOSUB LABEL`. In our transpiler architecture, each internal label block naturally lowered into its own Java `private` method:
+In UniBasic, subroutines often contained internal label blocks invoked via `GOSUB LABEL`. In our transpiler architecture, each internal label block naturally transformed into its own Java `private` method:
 
 ```basic
 SUBROUTINE CALCULATE.TAX(AMOUNT)
@@ -100,7 +100,7 @@ In the generated Java class, `APPLY.SURCHARGE` becomes `private void applySurcha
 
 However, across the 14,000 files in the codebase, we encountered **exactly six monolithic routines spanning over 8,000 lines without a single label**. Over decades, developers had continually appended thousands of lines of sequential business logic, calculation algorithms, and deeply nested `IF` conditions without ever introducing a subroutine label.
 
-When lowered into Java, **the entire 8,000+ lines ended up inside a single Java method**. 
+When transformed into Java, **the entire 8,000+ lines ended up inside a single Java method**. 
 
 This triggered a fatal JVM constraint:
 * The Java Virtual Machine Specification mandates that the `code` array of a method in a class file cannot exceed **65,535 bytes** (64 KB).
@@ -162,7 +162,7 @@ Instead, every enterprise hurdle was absorbed by introducing an isolated pass, a
       </div>
       <p style="margin: 0;" class="text-[13.5px] text-zinc-600 leading-relaxed">
         <strong>The Shock:</strong> Calls to deleted files caused compilation errors in generated Java code.<br/>
-        <strong>The Solution:</strong> <code class="text-xs bg-purple-50 text-purple-800 px-1 py-0.5 rounded">MissingProgramCallRewriter</code> lowers dropped calls directly into in-place Java comments.
+        <strong>The Solution:</strong> <code class="text-xs bg-purple-50 text-purple-800 px-1 py-0.5 rounded">MissingProgramCallRewriter</code> marks missing calls, which the Transformer converts directly into in-place Java comments.
       </p>
     </div>
   </div>
@@ -333,13 +333,13 @@ To resolve Hurdle 2 (where calls to deleted files caused compilation errors in t
 Because the target file is physically missing from disk, any caller attempting to execute `CALL OBSOLETE.SYNC` in the legacy environment would have failed at runtime. When generating Java code, the transpiler faced two distinct architectural options:
 
 1. **Option 1: Throw an exception in emitted code.** Emit an explicit runtime failure at the call site (for example, `throw new UnibasicProgramNotFoundException("CALL OBSOLETE.SYNC failed: program missing on disk");`).
-2. **Option 2: Drop the call with an in-place comment.** Lower the call statement directly into an inline Java comment documenting the omission and its documented business justification.
+2. **Option 2: Drop the call with an in-place comment.** Transform the call statement directly into an inline Java comment documenting the omission and its documented business justification.
 
 The UniBasic domain team confirmed that Option 2 was the strategy to choose for their production migration. While dropping calls in-place is silent at runtime, it was an approach verified and approved by the client team, who recognized that these obsolete calls were dead operational remnants whose failure should not halt modernized batch execution.
 
 Personally, I would have preferred Option 1 to fail fast and make missing routines immediately visible. However, an industrial-grade transpiler must balance architectural purism against domain governance, providing the tooling necessary to honor the client team's operational decisions cleanly.
 
-#### Lowering Dropped Calls to In-Place Comments
+#### Transforming Dropped Calls to In-Place Comments
 
 Our architecture implemented the team's chosen approach cleanly through inter-stage cooperation:
 
@@ -379,7 +379,7 @@ Our architecture implemented the team's chosen approach cleanly through inter-st
    }
    ```
 
-3. **Lowering to Java Comments (`DroppedCallTransformer`):** The Transformer lowers `source.ast.Statement.DroppedCall` into a Java `target.ast.Statement.Comment`:
+3. **Transforming to Java Comments (`DroppedCallTransformer`):** The Transformer converts `source.ast.Statement.DroppedCall` into a Java `target.ast.Statement.Comment`:
 
    ```java
    // Note: Code trimmed for brevity
@@ -442,7 +442,7 @@ Applying domain semantics across millions of lines of code requires synchronizin
 
 ##### 1. Class and Method Declarations (`SubroutineTransformer`)
 
-During AST lowering, `SubroutineTransformer` consults `DomainRegistry` via `ResolvedTarget`:
+During AST transformation, `SubroutineTransformer` consults `DomainRegistry` via `ResolvedTarget`:
 
 ```java
 // Note: Code trimmed for brevity
@@ -562,7 +562,7 @@ In UniBasic, an 8,000-line procedural routine is completely valid. UniBasic runt
 
 Attempting to split monolithic routines in the Source AST (`source.ast`) would be fundamentally wrong: it violates architectural decoupling by leaking target JVM quirks into the source representation.
 
-Because our architecture maintains an explicit **Target AST** (`target.ast`), we solve this problem where it belongs: in the target domain during Fact Promotion (Stage 6), after procedural code has already been lowered into Java classes, methods, and statements.
+Because our architecture maintains an explicit **Target AST** (`target.ast`), we solve this problem where it belongs: in the target domain during Fact Promotion (Stage 6), after procedural code has already been transformed into Java classes, methods, and statements.
 
 #### How the Structural Transformation is Achieved
 
@@ -853,7 +853,7 @@ By uniting the transpiler's module layout emission with the shell's `assemble` c
 | Enterprise Hurdle | Legacy Real-World Cause | Pipeline Stage | Architectural Solution |
 | :--- | :--- | :--- | :--- |
 | **Extensionless Filesystems** | Files lack extensions; non-code files like `__NOMAKE__` cannot be transpiled | Stage 1: Source Discovery | `ExclusionSet` glob matching + single-pass `IncludeInliner` |
-| **Broken Code Graphs** | Ghost calls to deleted files cause compilation errors in generated Java | Stage 4 & 5: SEMA & Transformer | `MissingProgramCallRewriter` lowering to in-place comments |
+| **Broken Code Graphs** | Ghost calls to deleted files cause compilation errors in generated Java | Stage 4 & 5: SEMA & Transformer | `MissingProgramCallRewriter` + `DroppedCallTransformer` to in-place comments |
 | **Cryptic Legacy Naming** | 1980s 8-character uppercase acronyms produce unreadable Java | Stage 5: The Transformer | `DomainRegistry` + recursive `VariableNameTransformerRule` |
 | **JVM 64 KB Limit** | Six 8,000+ line routines without labels breach bytecode ceilings | Stage 6: Fact Promotion | `LongProgramSet` + Target AST `LongClassSplitter` + `FieldCollector` |
 | **Flat Monolithic Package** | Dumping 14,000 files into one flat package prevents incremental builds and team ownership | Stage 7 & Shell Tooling | `ModuleLayout` packaging + `shell` module with `assemble` |
@@ -889,12 +889,12 @@ Testing happened across two very different layers: automated verification inside
 Migration defects fell into three clear categories, ordered from easiest to hardest to detect:
 
 1. **Transpilation Failures (Easy to Detect):** Files where the lexer or parser fails outright due to undocumented syntax dialects or unexpected build artifacts (like `__NOMAKE__`). These fail immediately and loudly with parser trace diagnostics pointing to the exact line and rule.
-2. **Java Compilation Errors (Easy to Detect):** Programs that transpile completely, only for the Java compiler (`javac`) to reject the generated code: missing subroutine classes, two variables like `SCMP.1` and `SCMP1` collapsing into the same camelCase identifier `scmp1`, lexical scoping bugs inside blocks, or 8,000-line monoliths triggering `Code too large`. Build verification reports every error mechanically.
+2. **Java Compilation Errors (Easy to Detect):** Programs that transpile completely, only for the Java compiler (`javac`) to reject the generated code: missing subroutine classes, two variables like `SLOT.1` and `SLOT1` collapsing into the same camelCase identifier `slot1`, lexical scoping bugs inside blocks, or 8,000-line monoliths triggering `Code too large`. Build verification reports every error mechanically.
 3. **Silent Logical Bugs (Hardest to Detect):** Code that transpiles without error and compiles cleanly, yet subtly diverges in runtime behavior from the original UniBasic.
 
 To systematically uncover silent logical bugs at 14,000-file scale before end-to-end testing, we defined concrete **semantic hazard areas** (constructs where UniBasic and Java semantics can silently diverge, such as values kept across calls, arrays re-dimensioned inside subroutines, synthesized variable resets, positional `COMMON` bindings, or statement clauses) and used **Claude** to scan candidates across the generated Java alongside the original UniBasic source.
 
-For example, consider **repeated `DIM` declarations clearing arrays**: in UniBasic, re-executing `DIM ARR(n)` inside a `GOSUB` label preserves any existing elements stored in the array. Naively emitting `this.arr = new UnibasicValue[n];` erased all previously stored elements on subsequent visits, silently breaking downstream lookups while compiling cleanly. Once flagged by our hazard scan, we fixed the root cause in the Transformer by lowering `DIM` declarations to `UnibasicArrayRuntime.createOrResizeOneDimensional` and `createOrResizeTwoDimensional`, ensuring existing elements survive whenever an array is re-dimensioned.
+For example, consider **repeated `DIM` declarations clearing arrays**: in UniBasic, re-executing `DIM ARR(n)` inside a `GOSUB` label preserves any existing elements stored in the array. Naively emitting `this.arr = new UnibasicValue[n];` erased all previously stored elements on subsequent visits, silently breaking downstream lookups while compiling cleanly. Once flagged by our hazard scan, we fixed the root cause in the Transformer by transforming `DIM` declarations into `UnibasicArrayRuntime.createOrResizeOneDimensional` and `createOrResizeTwoDimensional`, ensuring existing elements survive whenever an array is re-dimensioned.
 
 #### 4. Does this architecture only apply to UniBasic to Java, or does it generalize to migrations like COBOL to Java?
 

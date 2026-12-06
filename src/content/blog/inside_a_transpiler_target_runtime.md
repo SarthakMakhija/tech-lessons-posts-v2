@@ -39,7 +39,7 @@ The statement above extracts the first field of `RECORD`, finds its second value
 
 If the transpiler attempted to emit bare Java code for this single assignment, it would need to generate dozens of lines of delimiter splitting, boundary checks, empty-element padding, and buffer reconstruction across every field access: bloating generated code and potentially destroying JVM optimizations.
 
-Instead, the transpiler lowers that assignment into a single, clean runtime call:
+Instead, the transpiler transforms that assignment into a single, clean runtime call:
 
 ```java
 record = UnibasicRuntime.set(record, UnibasicValue.from(1), UnibasicValue.from(2), UnibasicValue.from("PROCESSED"));
@@ -315,7 +315,7 @@ Mechanism: UnibasicValueCalls
 <div class="text-[11px] font-mono font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-wider mb-1">Modality 3</div>
 <div class="text-sm font-bold text-zinc-900 dark:text-zinc-100 mb-1.5">Language Statements</div>
 <p class="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed mb-3">
-First-class statements for string transformations, data mutations, and file access. Lowered into static runtime calls.
+First-class statements for string transformations, data mutations, and file access. Transformed into static runtime calls.
 </p>
 <div class="space-y-1 font-mono text-[11px] text-zinc-700 dark:text-zinc-300 bg-white/70 dark:bg-zinc-900/80 p-2.5 rounded border border-indigo-100 dark:border-indigo-900/40 overflow-hidden">
 <div><span class="text-zinc-400">Source:</span> CONVERT "@FM" TO "|" IN REC</div>
@@ -378,7 +378,7 @@ RESULT = "100" + 5
 
 In UniBasic, `+` is strictly arithmetic addition, dynamically coercing the string `"100"` to a number to produce `105`.
 
-Because Java cannot overload operators on classes and has no built-in knowledge of UniBasic dynamic coercions, arithmetic, comparisons, and concatenation are lowered into **instance method calls on `UnibasicValue`**.
+Because Java cannot overload operators on classes and has no built-in knowledge of UniBasic dynamic coercions, arithmetic, comparisons, and concatenation are transformed into **instance method calls on `UnibasicValue`**.
 
 Rather than letting transformers instantiate method calls with ad-hoc strings, the transpiler funnels all `UnibasicValue` method construction through `UnibasicValueCalls`:
 
@@ -402,20 +402,20 @@ public final class UnibasicValueCalls {
 }
 ```
 
-When lowered, the code emitter renders:
+Once transformed, the code emitter renders:
 
 ```java
 result = UnibasicValue.from("100").add(UnibasicValue.from(5));
 ```
 
-#### 3. Language Statements: Lowering First-Class Keywords
+#### 3. Language Statements: Transforming First-Class Keywords
 
 UniBasic provides first-class language statements for operations that modern languages typically handle through libraries or specialized frameworks:
 * **String and Delimiter Transformations:** Statements like `CONVERT "@FM" TO "|" IN CUSTOMER.RECORD` modify dynamic delimiter structures directly.
 * **Database and File Operations:** Statements like `OPEN "CUSTOMERS" TO F.CUSTOMERS ELSE ...` manage file tables and conditional handle bindings.
 * **Dynamic Array Mutations:** Statements like `INS`, `DEL`, and `LOCATE` perform in-place mutations across multi-value strings.
 
-Java has no language keywords for delimiter conversions or file handle bindings. The parser represents these operations as dedicated statement AST nodes (such as `Statement.Convert` or `Statement.Open`), and their respective transformers lower them into static runtime calls:
+Java has no language keywords for delimiter conversions or file handle bindings. The parser represents these operations as dedicated statement AST nodes (such as `Statement.Convert` or `Statement.Open`), and their respective transformers convert them into static runtime calls:
 
 ```java
 // Emitted Java Target for CONVERT:
@@ -429,13 +429,13 @@ fCustomers = UnibasicFileRuntime.openFile(UnibasicValue.from("CUSTOMERS"));
 
 ### How Runtime Code is Produced Across the Pipeline
 
-Runtime invocations do not appear out of thin air. They are the final result of a multi-stage transpilation pipeline where source text is progressively validated, enriched, and lowered.
+Runtime invocations do not appear out of thin air. They are the final result of a multi-stage transpilation pipeline where source text is progressively validated, enriched, and transformed.
 
 Here is how source code moves through the transpiler stages into target runtime calls:
 
 <div class="not-prose my-8 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950 font-sans">
 <div class="border-b border-zinc-200 bg-zinc-50 px-4 py-2.5 text-xs font-semibold text-zinc-600 dark:border-zinc-850 dark:bg-zinc-900 dark:text-zinc-400">
-The Lowering Pipeline: From Source Code to Runtime Calls
+The Transformation Pipeline: From Source Code to Runtime Calls
 </div>
 <div class="p-5 sm:p-6 space-y-4">
 <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
@@ -470,7 +470,7 @@ Output: Enriched AST
 <div class="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1">Stage 3</div>
 <div class="text-sm font-bold text-zinc-900 dark:text-zinc-100 mb-1.5">Transformers</div>
 <p class="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-Lowers source nodes into <strong>Target AST</strong> nodes, synthesizing <code class="font-mono text-zinc-800 dark:text-zinc-200">RuntimeCall</code> expressions where required.
+Transforms source nodes into <strong>Target AST</strong> nodes, synthesizing <code class="font-mono text-zinc-800 dark:text-zinc-200">RuntimeCall</code> expressions where required.
 </p>
 </div>
 <div class="mt-3 pt-2 border-t border-zinc-200 dark:border-zinc-800 font-mono text-[11px] text-zinc-500">
@@ -518,21 +518,21 @@ new Statement.Assignment(
 
 #### 2. SEMA (Semantic Analysis): Enriching the Tree
 
-Before lowering to Java, the Source AST passes through Semantic Analysis (SEMA). SEMA performs cross-program validation and decorates the AST with structural facts that the parser could not deduce from syntax alone:
+Before transforming into Java, the Source AST passes through Semantic Analysis (SEMA). SEMA performs cross-program validation and decorates the AST with structural facts that the parser could not deduce from syntax alone:
 
 * **Variable Scope and Symbol Resolution:** SEMA determines whether an identifier is a local variable, a subroutine parameter, or a shared memory cell.
 * **COMMON Block Resolution:** UniBasic programs share state across subroutines using `COMMON` blocks (for example, `COMMON /SHARED/ BALANCE, STATUS`). Because separate files share this memory without passing arguments, SEMA resolves these declarations and rewrites variable access so subroutines read and write to shared runtime context holders.
 * **Reference Cell Inference:** SEMA analyzes subroutine signatures across the whole codebase to determine which arguments are mutated by callees, marking those variables as requiring `Var<T>` reference cell wrappers.
 
-#### 3. Transformers: Lowering into Target AST with Runtime Calls
+#### 3. Transformers: Transforming into Target AST with Runtime Calls
 
-Once SEMA has enriched the tree, the **Transformers** take over. Transformers are responsible for lowering UniBasic AST nodes into Java Target AST nodes.
+Once SEMA has enriched the tree, the **Transformers** take over. Transformers are responsible for transforming UniBasic AST nodes into Java Target AST nodes.
 
 Whenever a UniBasic construct lacks a direct equivalent in Java, the transformer produces a `com.unibasictojava.transpiler.target.ast.Expression.RuntimeCall`.
 
 ---
 
-### Lowering Statements to the Target AST
+### Transforming Statements to the Target AST
 
 Let's look at a concrete transformation. Consider string character conversion via the `CONVERT` statement:
 
@@ -551,22 +551,22 @@ new Statement.Convert(
 );
 ```
 
-To translate this construct into Java, the transpiler must **lower** the source statement into a target Java assignment that captures the result of a runtime call. The target Java code we want to emit is:
+To translate this construct into Java, the transpiler must **transform** the source statement into a target Java assignment that captures the result of a runtime call. The target Java code we want to emit is:
 
 ```java
 customerRecord = UnibasicRuntime.replaceCharacters(customerRecord, UnibasicValue.from("@FM"), UnibasicValue.from("|"));
 ```
 
-> **What does lowering mean?**
-> In transpiler engineering, **lowering** refers to the process of translating high-level source language constructs into lower-level, concrete target primitives and conventions. Lowering covers multiple responsibilities:
+> **What does AST transformation cover?**
+> Converting a Source AST into a Target AST spans several distinct responsibilities beyond syntax translation:
 > * **Mapping Language Statements to Runtime Calls:** Translating high-level statements that have no direct syntactic equivalent in Java (such as `CONVERT`) into target assignments that capture runtime method invocations.
-> * **Adopting Target Naming Conventions:** Rewriting source identifiers to follow target language conventions, such as transforming uppercase dot-separated identifiers like `FIRST.NAME` into idiomatic Java camelCase identifiers like `firstName`.
-> * **Reconciling Indexing Models:** Bridging semantic differences such as array access. UniBasic array indices start from 1, whereas Java array indices start from 0. During lowering, array access expressions (`ArrayAccess`) must be adjusted so each index expression is reduced by 1.
+> * **Adopting Target Naming Conventions:** Rewriting source identifiers to follow target language conventions, such as converting uppercase dot-separated identifiers like `FIRST.NAME` into idiomatic Java camelCase identifiers like `firstName`.
+> * **Reconciling Indexing Models:** Bridging semantic differences such as array access. UniBasic array indices start from 1, whereas Java array indices start from 0. During transformation, array access expressions (`ArrayAccess`) must be adjusted so each index expression is reduced by 1.
 
-In the Target AST, this lowered statement is represented as a `Statement.Assignment` wrapping an `Expression.RuntimeCall`:
+In the Target AST, this transformed statement is represented as a `Statement.Assignment` wrapping an `Expression.RuntimeCall`:
 
 ```java
-// Target AST structure representing the lowered statement for Convert:
+// Target AST structure representing the transformed statement for Convert:
 new Statement.Assignment(
     Expression.Identifier.of("customerRecord"),
     new Expression.RuntimeCall(
@@ -618,7 +618,7 @@ public Statement transform(Statement statement) {
 At first glance, this approach seems straightforward. But across an industrial transpiler with over 40 distinct transformers (`ConvertTransformer`, `FieldAccessTransformer`, `InsertTransformer`, `ReadSeqTransformer`, `MatreadTransformer`, and others), this design introduces two crippling architectural flaws:
 
 1. **Knowledge of Runtime Calls is Scattered Across All Transformers:**
-   Target class names (`"UnibasicRuntime"`), method names (`"replaceCharacters"`, `"insertIntoDynamicArray"`, `"get"`), argument orderings, and return types become scattered across dozens of transformer files. Because each transformer directly constructs the runtime invocation, any change in how a runtime call is represented, structured, or adapted in the AST ripples across every transformer. A transformer should only be responsible for lowering its specific source node, not for knowing how runtime calls are mechanically assembled.
+   Target class names (`"UnibasicRuntime"`), method names (`"replaceCharacters"`, `"insertIntoDynamicArray"`, `"get"`), argument orderings, and return types become scattered across dozens of transformer files. Because each transformer directly constructs the runtime invocation, any change in how a runtime call is represented, structured, or adapted in the AST ripples across every transformer. A transformer should only be responsible for transforming its specific source node, not for knowing how runtime calls are mechanically assembled.
 
 2. **We Cannot Generate Runtime Stubs:**
    This is the fatal flaw. When runtime calls are embedded as ad-hoc strings inside individual transformer methods, :h[**there is no centralized model or catalog that tooling can inspect**].

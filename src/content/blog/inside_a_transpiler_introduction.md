@@ -92,7 +92,7 @@ public class CountUp {
 }
 ```
 
-Even in seven lines of UniBasic, you can already see several core mechanics at work: `counter` becomes an instance field because the main routine and `INCREMENT` share it, the `INCREMENT:` label becomes a private method (`increment()`), fall-through execution at the end of the main code is preserved explicitly, and dynamic arithmetic lowers to `UnibasicValue`.
+Even in seven lines of UniBasic, you can already see several core mechanics at work: `counter` becomes an instance field because the main routine and `INCREMENT` share it, the `INCREMENT:` label becomes a private method (`increment()`), fall-through execution at the end of the main code is preserved explicitly, and dynamic arithmetic transforms into `UnibasicValue` calls.
 
 ### The Mission: Transpiling 14,000+ Files
 
@@ -202,7 +202,7 @@ This series pulls back the curtain on how we designed and built this transpiler.
 
 Here is what is planned for this series:
 
-1. **[Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/):** A tour of the 7-stage transpilation pipeline that converts legacy UniBasic into structured Java 21: from filesystem discovery and Pratt parsing to cross-program semantic analysis, AST lowering with composable transformer rules, and template emission.
+1. **[Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/):** A tour of the 7-stage transpilation pipeline that converts legacy UniBasic into structured Java 21: from filesystem discovery and Pratt parsing to cross-program semantic analysis, AST transformation with composable transformer rules, and template emission.
 2. **[Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/):** Traversing and rewriting syntax trees across whole-program compilation units using recursive statement rewriters, per-program symbol tables, cross-program type binding and propagation, lexical scope reconstruction, and enterprise heap optimization.
 3. **[Handling the Unhandleable: Eliminating GOTOs](/en/blog/inside_a_transpiler_eliminating_gotos/):** Transforming tangled, arbitrary procedural jump patterns into structured loops, continues, breaks, and state machines across 14 AST restructuring passes.
 4. **[Foundations of an Industrial Transpiler](/en/blog/inside_a_transpiler_foundations/):** The core architectural pillars that prevent a large-scale transpiler from collapsing under complexity: two-tier AST decoupling (`source.ast` vs `target.ast`), the dumb emitter philosophy, candidate decoupling, and multi-pass micro-rewriters.

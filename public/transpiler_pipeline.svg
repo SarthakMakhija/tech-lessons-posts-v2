@@ -112,7 +112,7 @@
   </g>
 
   <!-- ========================================== -->
-  <!-- MIDDLE: TWO-TIER LOWERING BRIDGE           -->
+  <!-- MIDDLE: TWO-TIER TRANSFORMATION BRIDGE     -->
   <!-- ========================================== -->
   <!-- Connecting Path from SEMA (bottom center) around to Transformer (top center) -->
   <path d="M 852 184 L 852 230 Q 852 245 832 245 L 149 245 Q 129 245 129 260 L 129 316" fill="none" stroke="url(#bridge-grad)" stroke-width="2.5" stroke-dasharray="6 3" marker-end="url(#arrow-bridge)" />
@@ -121,7 +121,7 @@
   <g filter="url(#bridge-shadow)">
     <rect x="415" y="231" width="150" height="28" rx="14" fill="#4f46e5" stroke="#818cf8" stroke-width="1.5" />
     <circle cx="433" cy="245" r="3.5" fill="#a5b4fc" />
-    <text x="495" y="249" font-family="ui-monospace, monospace" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle" letter-spacing="0.5">AST Lowering</text>
+    <text x="495" y="249" font-family="ui-monospace, monospace" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle" letter-spacing="0.5">AST Transformation</text>
   </g>
 
   <!-- ========================================== -->
@@ -141,7 +141,7 @@
     <rect x="42" y="333" width="28" height="22" rx="6" fill="#d97706" />
     <text x="56" y="348" font-family="ui-monospace, monospace" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">05</text>
     <text x="78" y="349" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#b45309">Transformer</text>
-    <text x="42" y="371" font-family="system-ui, sans-serif" font-size="10" fill="#64748b">Lowers Source AST nodes into</text>
+    <text x="42" y="371" font-family="system-ui, sans-serif" font-size="10" fill="#64748b">Transforms Source AST nodes into</text>
     <text x="42" y="384" font-family="system-ui, sans-serif" font-size="10" fill="#64748b">Java semantic hierarchy</text>
     <rect x="42" y="405" width="175" height="24" rx="6" fill="#fffbeb" stroke="#fde68a" stroke-width="1" />
     <text x="129" y="420" font-family="ui-monospace, monospace" font-size="9" font-weight="600" fill="#d97706" text-anchor="middle">Java Target AST</text>

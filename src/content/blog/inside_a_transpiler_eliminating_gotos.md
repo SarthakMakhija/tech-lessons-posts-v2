@@ -207,7 +207,7 @@ SKIP.TAX:
 NEXT ORDER.IDX
 ```
 
-Here, `continue;` would skip setting `ORDER.STATUS` too. Instead, wrapping the skipped section in a **Java labelled block** lets `GOTO SKIP.TAX` lower to a clean `break skipTax;`:
+Here, `continue;` would skip setting `ORDER.STATUS` too. Instead, wrapping the skipped section in a **Java labelled block** lets `GOTO SKIP.TAX` transform into a clean `break skipTax;`:
 
 ```java
 // Generated Java Output (class wrapper, method signature, and setup omitted)
@@ -458,6 +458,6 @@ At first, migrating thousands of legacy files full of `GOTO`s to Java looks impo
 * **Study Real Patterns First:** Scanning the codebase with Claude showed roughly 3,300 raw `GOTO`s across over 130,000 labels, clustering into clear, repeated patterns.
 * **Match Each Pattern to Its Best Java Shape:** Instead of forcing every routine into a giant program-wide state machine or unsafe recursive calls, each pattern maps to clean Java (`while (true)`, `continue`, labelled `break`, method calls, or small, isolated state machines for mutual `GOTO` cycles).
 * **Use Ordered Micro-Passes:** Fourteen ordered passes inside `GotoAnalyser` solve one small jump shape at a time on immutable ASTs.
-* **Keep `GOTO`s Out of Stage 5:** Every `Statement.Goto` is eliminated inside SEMA, so the Transformer only ever lowers structured control flow.
+* **Keep `GOTO`s Out of Stage 5:** Every `Statement.Goto` is eliminated inside SEMA, so the Transformer only ever transforms structured control flow.
 
 With the Source AST cleanly structured, continue reading with **[Inside a Transpiler (Part 4): Foundations of an Industrial Transpiler](/en/blog/inside_a_transpiler_foundations/)** to see the core design principles (two-tier ASTs, dumb emitters, candidate decoupling, and engineering discipline) that kept the codebase healthy as it grew.

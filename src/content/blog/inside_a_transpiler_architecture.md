@@ -230,7 +230,7 @@ The UniBasic lexer handles three types of lexemes:
 1. **Single-character lexemes:** Characters that stand entirely on their own, like `(`, `)`, `,`, or `@`. The lexer emits the token immediately without needing to inspect what comes next.
 2. **Dual-character lexemes:** Two-character operators like `+=`, `:=`, `<>`, or `<=`. Here, the lexer peeks at the next character to tell whether it is looking at a standalone operator (`+`) or a compound one (`+=`).
 3. **Multi-character lexemes:** Tokens that span multiple characters:
-   * **Identifiers:** Variable names like `RECORD.NAME` or `FMT$15`, which in UniBasic can contain dots, underscores, and dollar signs.
+   * **Identifiers:** Variable names like `RECORD.NAME` or `REC$TAG`, which in UniBasic can contain dots, underscores, and dollar signs.
    * **Keywords:** Statements like `SUBROUTINE`, `PRINT`, or `STOP`.
    * **Literals:** Numbers like `42` or `3.14`, and strings wrapped in single quotes (`'hello'`), double quotes (`"hello"`), or UniBasic's backslashes (`\hello\`).
 
@@ -602,7 +602,7 @@ public class StatementParser extends Parser {
 ```
 
 The dispatch logic proceeds in order of syntactic precedence:
-1. **Label Definitions:** Checks if the line begins with a numeric label (`300 *`) or a named label (`PROCESS.ROW:`).
+1. **Label Definitions:** Checks if the line begins with a numeric label (`300 *`) or a named label (`HANDLE.ROW:`).
 2. **Keyword Statements:** Delegates to `KeywordStatement`, which consults `registry.lookup(peek().type())`. Notice the lookahead check `isKeywordAssignedTo()`: if a registered keyword is actually being assigned to (such as `NULL = ''` or `LOCK<1> = 0`), it skips keyword statement dispatch so it can be handled as a variable assignment.
 3. **Assignments and Function Calls:** Any statement without a leading statement keyword falls through to either a variable assignment (`TOTAL = 100`) or a function call (`SHOW.REPORT(ID)`).
 
@@ -709,7 +709,7 @@ With the Source AST constructed, execution moves to the fourth stage: **Semantic
 
 The parser's responsibility is purely syntactic: it builds an Abstract Syntax Tree that faithfully reflects the legacy code as written. But raw syntax alone is insufficient for translation. UniBasic code contains decades of historical idioms and legacy quirks:
 * **Calls to Missing Programs:** Subroutines were retired years ago. In UniBasic, calling an absent subroutine only fails at runtime if execution reaches that specific branch. In Java, however, referencing a non-existent class causes a compile-time failure that blocks the entire generated application from building.
-* **Inline Conditional Expressions:** Assignments whose values are IF expressions (`BNK = IF c THEN a ELSE b`) have no direct assignment equivalent in Java.
+* **Inline Conditional Expressions:** Assignments whose values are IF expressions (`ROW.TAG = IF c THEN a ELSE b`) have no direct assignment equivalent in Java.
 * **Redundant Array Declarations:** Shared include files often define `DIM` statements to size arrays. When such an include is inlined into a subroutine that already receives that array as a `MAT` parameter from its caller, retaining the `DIM` would cause Java to emit a fresh array allocation (`array = new UnibasicValue[n]`), silently overwriting and destroying the caller's data.
 * **Global Shared Memory (`COMMON`):** Static global variables must be routed through session runtime calls.
 * **Arity Mismatches:** Subroutines called with varying argument counts across thousands of legacy call sites must be reconciled.
@@ -1021,7 +1021,7 @@ The transition from Semantic Analysis to Transformation represents the central a
 
 Up to this point, Stages 1 through 4 operated **100% within the Source AST world**. The lexer, parsers, and SEMA rewriters worked exclusively on UniBasic syntax and legacy constructs. Downstream, Stages 6 (Fact Promotion) and 7 (Emitter) will operate **100% within the Target AST world**, focusing entirely on Java class structures, variable scopes, and code generation.
 
-The **Transformer** is the sole architectural bridge connecting these two domains. Its responsibility is **AST Lowering**: translating semantically validated, type-stamped `UnibasicProgram` Source ASTs into pure, idiomatic `JavaProgram` Target ASTs.
+The **Transformer** is the sole architectural bridge connecting these two domains. Its responsibility is **AST Transformation**: translating semantically validated, type-stamped `UnibasicProgram` Source ASTs into pure, idiomatic `JavaProgram` Target ASTs.
 
 ---
 
@@ -1036,7 +1036,7 @@ Migrating from a legacy procedural language like UniBasic to modern Java is fund
 * **`LOCATE`:** Searches dynamic delimited arrays and tracks the insertion index if a match is not found. Java has no built-in language construct for multi-value array searching.
 * **`OCONV` and `ICONV`:** Built-in operators for date, time, and currency masking that must become method calls on formatting runtime libraries.
 
-Because these legacy constructs have no counterparts in Java syntax, the transpiler cannot simply transcribe keywords or copy syntax trees. It must **lower** these high-level legacy operations into Target AST structures that Java actually understands: class definitions, instance method calls, runtime utility invocations, and try-catch blocks. Transformation is the engine that bridges this semantic gap.
+Because these legacy constructs have no counterparts in Java syntax, the transpiler cannot simply transcribe keywords or copy syntax trees. It must **transform** these high-level legacy operations into Target AST structures that Java actually understands: class definitions, instance method calls, runtime utility invocations, and try-catch blocks. Transformation is the engine that bridges this semantic gap.
 
 ---
 
@@ -1044,7 +1044,7 @@ Because these legacy constructs have no counterparts in Java syntax, the transpi
 
 A common temptation in transpiler development is to construct a single "hybrid" AST: an object model where source language constructs and target language constructs share the same node classes.
 
-In a hybrid AST, individual nodes are forced to accommodate both worlds simultaneously. A single statement node must represent legacy concepts (such as dynamic array delimiters, shared memory blocks, or matrix dimensioning) alongside Java concepts (such as visibility modifiers, static designations, and JVM type bounds). Every traversal pass becomes cluttered with defensive checks: *has this node already been partially lowered to Java, or is it still in its legacy form?* Worse, any change to the legacy grammar inadvertently ripples into code generation, and improvements to generated Java force modifications to source AST nodes.
+In a hybrid AST, individual nodes are forced to accommodate both worlds simultaneously. A single statement node must represent legacy concepts (such as dynamic array delimiters, shared memory blocks, or matrix dimensioning) alongside Java concepts (such as visibility modifiers, static designations, and JVM type bounds). Every traversal pass becomes cluttered with defensive checks: *has this node already been partially transformed into Java, or is it still in its legacy form?* Worse, any change to the legacy grammar inadvertently ripples into code generation, and improvements to generated Java force modifications to source AST nodes.
 
 In our architecture, the boundary between the source language and the target language is absolute:
 
@@ -1124,7 +1124,7 @@ Notice how every record in this hierarchy represents a construct native to the J
 
 ---
 
-#### 3. Inside a Transformer: Lowering UniBasic to Java
+#### 3. Inside a Transformer: Transforming UniBasic to Java
 
 Just as `StatementParser` dispatches raw tokens to individual statement parsers in Stage 3, `StatementsTransformer` dispatches Source AST statements to dedicated statement transformers via a registry:
 
@@ -1146,7 +1146,7 @@ public final class StatementsTransformer {
 }
 ```
 
-To see AST Lowering in its simplest form, consider `SleepTransformer`.
+To see AST transformation in its simplest form, consider `SleepTransformer`.
 
 In UniBasic, pausing program execution is a language keyword:
 
@@ -1187,7 +1187,7 @@ public final class SleepTransformer extends Transformer {
 }
 ```
 
-Observe what happened during this lowering:
+Observe what happened during this transformation:
 1. **Input:** `com.unibasictojava.transpiler.source.ast.Statement.Sleep` (Source AST).
 2. **Translation:** The transformer applies name and expression rules, constructs a runtime call candidate, and wraps it in a Java method invocation.
 3. **Output:** `com.unibasictojava.transpiler.target.ast.Statement.Call.Runtime` (Target AST).
@@ -1204,7 +1204,7 @@ UnibasicOsRuntime.sleep(5);
 
 Notice in the `SleepTransformer` example above that the duration expression is passed through `this.applyRules(sleepStatement.duration())`.
 
-UniBasic statements are composed of expressions: variable identifiers, array accesses, string concatenations, and function invocations. Across different statements (`ASSIGNMENT`, `PRINT`, `IF`, `LOOP`, `SLEEP`), expressions consistently require semantic adjustments before they can be lowered into target Java constructs:
+UniBasic statements are composed of expressions: variable identifiers, array accesses, string concatenations, and function invocations. Across different statements (`ASSIGNMENT`, `PRINT`, `IF`, `LOOP`, `SLEEP`), expressions consistently require semantic adjustments before they can be transformed into target Java constructs:
 
 * **Variable Name Normalization (`VariableNameTransformerRule`):** UniBasic identifiers use uppercase words separated by periods (such as `TOTAL.COUNT` or `CUST.NAME`). In Java, these must become idiomatic camelCase (`totalCount`, `custName`), or map to domain-specific names registered in an external domain registry.
 * **Zero-Based Array Indexing (`ArrayAccessZeroBasedIndicesTransformerRule`):** UniBasic arrays are 1-based (the first element is `SCORES(1)`). Java arrays are 0-based (`scores[0]`). Literal integer indices must be decremented by one, while dynamic variable indices (`SCORES(I)`) must be rewritten as `(i - 1)`.
@@ -1367,7 +1367,7 @@ RESULT.COUNT = SCORES(1) + 10
 2. `this.applyRules(value)` passes the right-hand side through the rule pipeline:
    * `VariableNameTransformerRule` normalizes `SCORES` to `scores`.
    * `ArrayAccessZeroBasedIndicesTransformerRule` detects `SCORES(1)` and converts the index from `1` to `0`.
-3. `ExpressionTransformer` lowers the adjusted expressions into `target.ast.Expression` representations.
+3. `ExpressionTransformer` transforms the adjusted expressions into `target.ast.Expression` representations.
 4. The emitter prints clean, idiomatic Java:
 
 ```java
@@ -1386,7 +1386,7 @@ In naive transpiler designs, transformers often embed ad-hoc method strings dire
 
 To prevent this coupling, every construct that requires runtime assistance delegates to our **[Target Runtime Library](/en/blog/inside_a_transpiler_target_runtime/)** through a structured two-layer abstraction:
 
-1. **Typed Call Candidates (`RuntimeCallCandidates`):** Every operation requiring runtime support is modeled as an immutable Java record (such as `RuntimeCallCandidates.SleepCandidate(duration)` or `ConvertCandidate(variable, search, replace)`). The transformer simply packages its lowered expressions into this record.
+1. **Typed Call Candidates (`RuntimeCallCandidates`):** Every operation requiring runtime support is modeled as an immutable Java record (such as `RuntimeCallCandidates.SleepCandidate(duration)` or `ConvertCandidate(variable, search, replace)`). The transformer simply packages its transformed expressions into this record.
 2. **Centralized Resolution (`RuntimeCallFactory`):** The transformer passes the candidate to `runtimeCallFactory.resolve(candidate)`. The factory looks up the candidate in a centralized catalog (`RuntimeCallMappings`), validates argument counts and type bindings, and constructs the strongly-typed `Statement.Call.Runtime` node.
 
 This candidate-driven pattern keeps transformers completely decoupled from runtime implementation details. Furthermore, as discussed in [Building the Target Runtime: Contract-First Development and Automated Stub Generation](/en/blog/inside_a_transpiler_target_runtime/#contract-first-development-and-automated-stub-generation), this centralized registry acts as a single source of truth: our build tools use Java reflection to inspect all `RuntimeCallCandidates` records and automatically generate the Java interface stubs and contracts for the runtime library team, eliminating any possibility of interface drift.
@@ -1400,13 +1400,13 @@ The Transformer marks the definitive boundary between legacy semantics and moder
 * **Input:** A semantically validated, type-stamped `UnibasicProgram` (Source AST).
 * **Output:** A fully structured, object-oriented `JavaProgram` (Target AST).
 
-Once a program crosses this boundary, :h[**no Source AST node ever appears in the pipeline again**]. The legacy source language has been completely lowered into Java representations. The remaining stages operate exclusively on the Target AST to optimize declarations and emit production-ready source files.
+Once a program crosses this boundary, :h[**no Source AST node ever appears in the pipeline again**]. The legacy source language has been completely transformed into Java representations. The remaining stages operate exclusively on the Target AST to optimize declarations and emit production-ready source files.
 
 ---
 
 ### Stage 6: The Fact Promoter
 
-Once Stage 5 finishes lowering UniBasic into Java, the resulting `JavaProgram` is structurally a Target AST, but it is not yet valid, compilable Java.
+Once Stage 5 finishes transforming UniBasic into Java, the resulting `JavaProgram` is structurally a Target AST, but it is not yet valid, compilable Java.
 
 This brings us to **Stage 6: The Fact Promoter**.
 
@@ -1425,7 +1425,7 @@ In UniBasic, programs follow a flat procedural execution model:
 * Internal subroutines are simply labels within the same file, jumped to via `GOSUB LABEL`. These labels share all variables in the file freely.
 * Variables have no types or explicit declarations: assigning to a variable simply causes it to spring into existence.
 
-When the Transformer lowers this procedural program into an object-oriented Java structure:
+When the Transformer converts this procedural program into an object-oriented Java structure:
 * The program becomes a Java class (`Statement.Class`).
 * The top-level `SUBROUTINE` becomes the class's **`public` method** (the entry point).
 * Every internal `GOSUB` jump label is transformed into a **`private` method** on that same class.
@@ -1452,7 +1452,7 @@ This structural mapping immediately exposes Java-specific domain constraints tha
    System.out.println(balance); // Java build error: cannot find symbol 'balance'
    ```
    Because variables declared inside `{ ... }` blocks cease to exist when the block exits, their declarations must be **hoisted** to the enclosing method level before the block so they remain in scope for subsequent statements (`BlockAssignmentHoistRewriter` and `LocalDeclarationRewriter`).
-3. **Method Name Conflicts:** When a parameterless UniBasic subroutine has the same name as an internal jump label, both lower to zero-argument methods with identical names (`public void copyUatbs()` and `private void copyUatbs()`). Java rejects this as an illegal duplicate method declaration (`MethodNameClashRewriter`).
+3. **Method Name Conflicts:** When a parameterless UniBasic subroutine has the same name as an internal jump label, both transform into zero-argument methods with identical names (`public void sumWidgets()` and `private void sumWidgets()`). Java rejects this as an illegal duplicate method declaration (`MethodNameClashRewriter`).
 4. **JVM Method Bytecode Limits:** The JVM imposes a strict 64 KB bytecode limit per method. A monolithic legacy program spanning thousands of lines easily breaches this limit and must be split across chained private methods (`LongClassSplitter`).
 
 Notice why these issues could never be addressed in SEMA: **SEMA operates in the UniBasic world**, where classes, fields, lexical block scoping, and JVM limits do not exist. Fact Promotion operates **100% within the Target AST world** to reconcile these Java-specific domain constraints.
@@ -1502,40 +1502,40 @@ The design patterns mirror SEMA completely:
 
 To see how Fact Promotion resolves target domain constraints using the Visitor pattern, consider `MethodNameClashRewriter`.
 
-In UniBasic, a subroutine declaration becomes a public method in Java, while internal jump labels become private helper methods. When a subroutine takes zero parameters and contains an internal label with the exact same name as the program, lowering produces a direct method name conflict:
+In UniBasic, a subroutine declaration becomes a public method in Java, while internal jump labels become private helper methods. When a subroutine takes zero parameters and contains an internal label with the exact same name as the program, this transformation produces a direct method name conflict:
 
 ```basic
-! Inside program COPY.UATBS (no parameters)
-GOSUB COPY.UATBS
+! Inside program SUM.WIDGETS (no parameters)
+GOSUB SUM.WIDGETS
 ...
-COPY.UATBS:
-  PRINT "PERFORMING COPY"
+SUM.WIDGETS:
+  PRINT "SUMMING WIDGETS"
   RETURN
 ```
 
-When lowered to Java, the program becomes class `CopyUatbs`. The main routine becomes `public void copyUatbs()`, and the internal label becomes `private void copyUatbs()`:
+When transformed into Java, the program becomes class `SumWidgets`. The main routine becomes `public void sumWidgets()`, and the internal label becomes `private void sumWidgets()`:
 
 ```java
-public class CopyUatbs {
-    public static CopyUatbs newInstance() {
-        return new CopyUatbs();
+public class SumWidgets {
+    public static SumWidgets newInstance() {
+        return new SumWidgets();
     }
 
-    public void copyUatbs() {
-        this.copyUatbs(); // Ambiguous call: which copyUatbs is meant?
+    public void sumWidgets() {
+        this.sumWidgets(); // Ambiguous call: which sumWidgets is meant?
     }
 
-    private void copyUatbs() { // Java build error: duplicate method copyUatbs()
-        System.out.println("PERFORMING COPY");
+    private void sumWidgets() { // Java build error: duplicate method sumWidgets()
+        System.out.println("SUMMING WIDGETS");
     }
 }
 ```
 
-Because both methods share the exact same name and zero arguments, Java rejects this as an illegal duplicate method declaration. Furthermore, calling `this.copyUatbs()` becomes ambiguous and can trigger infinite recursion.
+Because both methods share the exact same name and zero arguments, Java rejects this as an illegal duplicate method declaration. Furthermore, calling `this.sumWidgets()` becomes ambiguous and can trigger infinite recursion.
 
 To resolve this conflict, the transpiler must do two things:
-1. Rename the private helper method declaration from `copyUatbs` to `routineCopyUatbs`.
-2. Locate and rewrite every private call site calling `copyUatbs()` anywhere across the entire class, even if buried inside deeply nested `if` statements, loops, or `try-catch` blocks.
+1. Rename the private helper method declaration from `sumWidgets` to `routineSumWidgets`.
+2. Locate and rewrite every private call site calling `sumWidgets()` anywhere across the entire class, even if buried inside deeply nested `if` statements, loops, or `try-catch` blocks.
 
 How does Fact Promotion locate and rewrite these call sites without writing hundreds of lines of mechanical tree-walking code?
 
@@ -1562,7 +1562,7 @@ public class MethodNameClashRewriter {
         }
 
         String clashingName = clashingMethod.get().methodName();
-        String newName = JavaNamingConvention.prefixedMethodName(clashingName); // such as routineCopyUatbs
+        String newName = JavaNamingConvention.prefixedMethodName(clashingName); // such as routineSumWidgets
         
         PrivateMethodRenamer renamer = new PrivateMethodRenamer(clashingName, newName);
         List<Statement.Method> methods = classStatement.methods().stream()
@@ -1609,7 +1609,7 @@ Notice how `PrivateMethodRenamer` operates as a pure Target AST visitor:
 * **Target AST vs. Source AST Visitors:** Note that this is `com.unibasictojava.transpiler.fact.RecursiveStatementRewriteVisitor`, the Java AST counterpart of `source.ast.RecursiveStatementRewriteVisitor`. While the source visitor traverses UniBasic statements (`MATREAD`, `EQUATE`, `GOSUB`), this target visitor traverses Java statements (`Statement.If`, `Statement.Loop`, `Statement.TryCatch`, `Statement.Call.Private`).
 * **Zero Traversal Boilerplate:** `PrivateMethodRenamer` does not need to write visitor methods for `Statement.If`, `Statement.Loop`, `Statement.For`, or `Statement.TryCatch`. The base `RecursiveStatementRewriteVisitor` handles recursive traversal through compound statement bodies automatically.
 * **Targeted Dispatch:** The visitor overrides only the exact AST node it cares about: `visit(Statement.Call.Private)`. When it encounters a private call targeting `oldName`, it returns a new `Statement.Call.Private(newName)`. All other statement types pass through untouched.
-* **Declaration Renaming:** When visiting method declarations, it checks whether the method is `PRIVATE` and matches `oldName`, renaming the declaration to `routineCopyUatbs`. The public `copyUatbs()` method retains its original name and signature, ensuring external callers remain completely unaffected.
+* **Declaration Renaming:** When visiting method declarations, it checks whether the method is `PRIVATE` and matches `oldName`, renaming the declaration to `routineSumWidgets`. The public `sumWidgets()` method retains its original name and signature, ensuring external callers remain completely unaffected.
 
 This architectural symmetry proves that whether analyzing legacy UniBasic constructs or adapting modern Java constructs, :h[**our transpiler relies on the same decoupled visitor patterns across both source and target domains**].
 
@@ -1617,7 +1617,7 @@ This architectural symmetry proves that whether analyzing legacy UniBasic constr
 
 #### The Contract of Fact Promotion
 
-Fact Promotion ensures that lowered Target AST trees adhere strictly to Java's semantic and scoping rules:
+Fact Promotion ensures that transformed Target AST trees adhere strictly to Java's semantic and scoping rules:
 
 * **Input:** A raw `JavaProgram` produced by the Transformer, where variables and methods still reflect procedural UniBasic scoping.
 * **Output:** A semantically sound `JavaProgram` with promoted class fields, properly scoped local declarations, resolved method name clashes, and hoisted imports.
@@ -1796,7 +1796,7 @@ public interface Template {
 }
 ```
 
-When `render(depth)` is called on the root template, it computes the exact indentation (such as four spaces per level) and recursively renders its nested children. Because every template manages its own layout, adding new language features or modifying code formatting never impacts AST lowering or semantic analysis.
+When `render(depth)` is called on the root template, it computes the exact indentation (such as four spaces per level) and recursively renders its nested children. Because every template manages its own layout, adding new language features or modifying code formatting never impacts AST transformation or semantic analysis.
 
 ---
 
@@ -1843,7 +1843,7 @@ Here is what happens at each stage:
 | **Stage 2: The Lexer** | Streaming tokenization | Produces token stream: `[KEYWORD_SLEEP, IDENTIFIER("DURATION"), PLUS, NUMBER("5")]`. |
 | **Stage 3: The Parser** | Pratt expression parsing | Constructs Source AST node: `source.ast.Statement.Sleep(new Expression.Binary(new Expression.Identifier("DURATION"), BinaryOperator.Plus, new Expression.IntegerLiteral(5)))`. |
 | **Stage 4: SEMA** | Semantic analysis and validation | Resolves variable bindings, verifies arity, and validates expression validity. Returns type-stamped Source AST. |
-| **Stage 5: The Transformer** | AST Lowering across domains | Lowers `Statement.Sleep` into `Statement.Call.Runtime` using `RuntimeCallCandidates.SleepCandidate`, mapping to `UnibasicOsRuntime.sleep(...)`. |
+| **Stage 5: The Transformer** | AST Transformation across domains | Transforms `Statement.Sleep` into `Statement.Call.Runtime` using `RuntimeCallCandidates.SleepCandidate`, mapping to `UnibasicOsRuntime.sleep(...)`. |
 | **Stage 6: The Fact Promoter** | Target domain adaptation | Detects whether `duration` is local or shared. If shared with an internal label, promotes it to an instance field; otherwise hoists declaration as `var duration`. |
 | **Stage 7: The Emitter** | Text serialization | `CallEmitter` wraps expressions into `FixedLayoutTemplate.runtimeCall`, `Emitter` appends `;`, and `Sink.Disk` writes the formatted line to disk: `UnibasicOsRuntime.sleep(duration.add(UnibasicValue.from(5)));`. |
 

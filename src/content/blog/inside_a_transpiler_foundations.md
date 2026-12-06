@@ -636,7 +636,7 @@ Transpiling 14,000 files requires uncompromising safety and diagnostic visibilit
 
 #### 4.1 Decoupled Runtime & Contract-First Verification
 
-:h[A transpiler should not attempt to lower every legacy construct into raw target-language primitives.]
+:h[A transpiler should not attempt to transform every legacy construct directly into raw target-language primitives.]
 
 In UniBasic, an assignment like `REC<1, 2> = "ACTIVE"` modifies the second value of the first field in a dynamic multi-value string. If the transpiler attempted to inline the string parsing, delimiter scanning, index bound checks, and character allocations directly into the emitted Java method, the output would be completely unreadable and bloated.
 
@@ -728,9 +728,9 @@ When executed with the `--trace` flag, the transpiler CLI formats this into a vi
 ```text
   SubroutineParser                     SUBROUTINE → PRINT  (line 1 → 7)
     AssignmentParser                     INVOICE.TOTAL → IF  (line 2 → 3)
-    IfParser                             IF → NOCONVERT  (line 3 → 6)
+    IfParser                             IF → SHIP.RATE  (line 3 → 6)
       AssignmentParser                     INVOICE.TOTAL → END  (line 4 → 5)
-    AssignmentParser                     NOCONVERT → PRINT  (line 6 → 7)
+    AssignmentParser                     SHIP.RATE → PRINT  (line 6 → 7)
 ```
 
 Instead of stepping through thousands of tokens in an interactive debugger, :h[an engineer can diagnose the failure in seconds simply by reading the trace bottom-up].

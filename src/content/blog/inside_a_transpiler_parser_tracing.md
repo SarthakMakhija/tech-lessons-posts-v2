@@ -47,7 +47,7 @@ Source Discovery: Include File Inlining
 <span class="text-xs text-sky-700 dark:text-sky-300 font-semibold font-sans">expands to 1,800 lines ↓</span>
 </div>
 <div class="flex items-center justify-between rounded px-3 py-2 bg-amber-50 text-amber-900 border border-amber-200/70 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-900/50">
-<span class="font-bold">INCLUDE TAX.CALC</span>
+<span class="font-bold">INCLUDE TAX.RATES.INC</span>
 <span class="text-xs text-amber-700 dark:text-amber-300 font-semibold font-sans">expands to 1,500 lines ↓</span>
 </div>
 <div class="rounded px-3 py-1.5 text-zinc-700 dark:text-zinc-300">
@@ -74,7 +74,7 @@ TOTAL = PRICE * TAX
 <div class="text-xs text-sky-600 dark:text-sky-400 font-sans mt-0.5">1,800 lines of shared variables, common memory blocks, and constants</div>
 </div>
 <div class="rounded px-3 py-2 bg-amber-50 text-amber-900 border border-amber-200/70 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-900/50">
-<div class="font-bold text-amber-800 dark:text-amber-300">[ TAX.CALC contents ]</div>
+<div class="font-bold text-amber-800 dark:text-amber-300">[ TAX.RATES.INC contents ]</div>
 <div class="text-xs text-amber-600 dark:text-amber-400 font-sans mt-0.5">1,500 lines of tax calculations and rule tables</div>
 </div>
 <div class="rounded px-3 py-1.5 text-zinc-700 dark:text-zinc-300">
