@@ -24,8 +24,8 @@ Java does not allow jumping with `goto`. Worse, UniBasic labels behave nothing l
 
 Removing every `GOTO` safely without changing what the program does at runtime was the hardest problem in the entire transpiler.
 
-<div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600">
-  <strong class="text-zinc-900">Part 3 of 7</strong> · <a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a> · Previous: <a href="/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/" class="underline text-zinc-800 hover:text-black">Part 2 (SEMA and Fact Promotion)</a>
+<div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600 leading-relaxed">
+  <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 3 of 7):</strong> In <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Architecture</a>, we introduced the 7-stage pipeline, and in <a href="/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/" class="underline text-zinc-800 hover:text-black">Part 2: SEMA &amp; Fact Promotion</a>, we saw how multi-pass immutable AST rewriting isolates UniBasic cleanup from Java constraints. This installment tackles the hardest Source AST rewrite problem inside SEMA: removing every <code class="font-mono text-zinc-800">GOTO</code> cleanly (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
 </div>
 
 ---
@@ -259,11 +259,11 @@ Turning raw UniBasic jumps into these clean Java shapes cannot be done safely in
 
 Instead of going through all 14 passes one by one, here are five key passes that show how the pipeline works:
 
-1. **`SelfGotoLoopRewriter` (Retries):** Turns a label that jumps back to itself into a `while (true)` loop using `CONTINUE` for retries and `EXIT` if control can reach the end.
-2. **`GotoToNextIterationRewriter` (Loop `continue`):** Turns a `GOTO` inside a loop targeting a label right before `NEXT` or `REPEAT` (or at the top of a bare loop) into `CONTINUE` (using labelled `continue` across nested loops).
-3. **`ForwardGotoInLoopRewriter` (Forward Loop Skips):** Wraps statements between a forward `GOTO` and its target label inside a loop into a `Statement.NamedBlock`, replacing the `GOTO` with `LeaveNamedBlock` (`break blockName;`).
-4. **`NestedLabelLifter` (Flattening Block Labels):** Moves labels written inside `IF`, `ELSE`, or `CASE` blocks up to the top level of the program, while `AfterNestedLabelSplitter` extracts any statements after the block into a follow-on label so both normal flow and jumps into the block still run them.
-5. **`StateMachineRewriter` (Mutual `GOTO` Cycles):** Uses `GotoGraph` to find labels that jump to each other in cycles and turns only those labels into a **small, isolated state machine** (a `while (true)` loop driven by a state variable), after `GotoCallRewriter` has already turned every non-cyclic `GOTO` into a method call followed by `return;`.
+1. **Retries (`SelfGotoLoopRewriter`):** Turns a label that jumps back to itself into a `while (true)` loop using `CONTINUE` for retries and `EXIT` if control can reach the end.
+2. **Loop `continue` (`GotoToNextIterationRewriter`):** Turns a `GOTO` inside a loop targeting a label right before `NEXT` or `REPEAT` (or at the top of a bare loop) into `CONTINUE` (using labelled `continue` across nested loops).
+3. **Forward loop skips (`ForwardGotoInLoopRewriter`):** Wraps statements between a forward `GOTO` and its target label inside a loop into a named block (`Statement.NamedBlock`), replacing the `GOTO` with a labelled exit (`break blockName;`).
+4. **Flattening block labels (`NestedLabelLifter`):** Moves labels written inside `IF`, `ELSE`, or `CASE` blocks up to the top level of the program, paired with a follow-on splitter (`AfterNestedLabelSplitter`) that extracts any trailing statements after the block so both normal execution and mid-block jumps still run them.
+5. **Mutual `GOTO` cycles (`StateMachineRewriter`):** Builds a label graph (`GotoGraph`) to isolate mutual `GOTO` cycles into **small state machines** (a `while (true)` loop driven by a state variable), running right after one-way calls (`GotoCallRewriter`) have already converted non-cyclic `GOTO`s into method calls followed by `return;`.
 
 The order matters at every step. Once Phase 2 (**Loop Rewriting**) finishes, **no jumped-to label sits inside a loop**. Once Phase 3 (**Nested Lifting**) finishes, **every label is a top-level label**, leaving Phase 4 (**Calls, Cycles & Cleanup**) to convert the remaining top-level `GOTO`s into plain method calls or small, isolated state machines. Each pass stays simple because earlier passes have already simplified the tree.
 
@@ -415,7 +415,7 @@ public final class SelfGotoLoopRewriter implements RecursiveStatementRewriteVisi
 
 Why check `ReachesEnd.of(loopBody)` before adding `Statement.Exit.INSTANCE`? Because if the label already ends with `RETURN`, appending `break;` at the bottom of the loop produces a Java `unreachable statement` build error. Checking reachability keeps normal fall-through exits working without breaking methods that always `return`.
 
-And remember, **`SelfGotoLoopRewriter` is one of the simplest passes in `GotoAnalyser`**. Later passes (like `GotoIntoLoopRewriter`, which handles jumps straight into the middle of a `FOR` loop, or `GotoToCallingLoopRewriter`, which catches jumps escaping back into an enclosing loop) do much heavier work on top of these same AST visitor building blocks.
+And remember, **`SelfGotoLoopRewriter` is one of the simplest passes in `GotoAnalyser`**. Later passes—such as handling jumps straight into the middle of a `FOR` loop (`GotoIntoLoopRewriter`) or catching jumps that escape back into an enclosing loop (`GotoToCallingLoopRewriter`)—do much heavier work on top of these same AST visitor building blocks.
 
 ---
 

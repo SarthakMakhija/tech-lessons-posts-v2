@@ -1668,18 +1668,48 @@ In our architecture, :h[**the Emitter is intentionally dumb**]:
 
 To keep serialization modular and maintainable, code emission is split into two cleanly separated tiers:
 
-```text
-Target AST Node (such as Statement.If)
-       │
-       ▼
-[AST-Aware Emitter] (such as IfEmitter)
-       │ builds
-       ▼
-[Syntax-Aware Template] (such as FixedLayoutTemplate.ifElse)
-       │ renders
-       ▼
-Formatted Java Source Text
-```
+<div class="not-prose my-8 max-w-xl mx-auto space-y-2.5 font-sans">
+  <div class="p-4 bg-white border border-amber-200/90 rounded-xl shadow-xs">
+    <div class="flex items-center justify-between mb-1">
+      <span class="font-mono text-xs font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200/70">Target AST Node</span>
+      <span class="text-[11px] font-mono text-zinc-400">Input</span>
+    </div>
+    <div class="text-sm font-semibold text-zinc-900">Structured Java AST (<code class="font-mono text-xs bg-zinc-100 px-1.5 py-0.5 rounded">Statement.If</code>)</div>
+  </div>
+  <div class="flex flex-col items-center">
+    <div class="w-0.5 h-3.5 bg-amber-300"></div>
+    <div class="w-2 h-2 border-r-2 border-b-2 border-amber-400 rotate-45 -mt-1.5"></div>
+  </div>
+  <div class="p-4 bg-white border border-indigo-200/90 rounded-xl shadow-xs">
+    <div class="flex items-center justify-between mb-1">
+      <span class="font-mono text-xs font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200/70">AST-Aware Emitter</span>
+      <span class="text-[11px] font-mono text-indigo-600">builds template</span>
+    </div>
+    <div class="text-sm font-semibold text-zinc-900"><code class="font-mono text-xs bg-zinc-100 px-1.5 py-0.5 rounded">IfEmitter</code> dispatches AST fields</div>
+  </div>
+  <div class="flex flex-col items-center">
+    <div class="w-0.5 h-3.5 bg-indigo-300"></div>
+    <div class="w-2 h-2 border-r-2 border-b-2 border-indigo-400 rotate-45 -mt-1.5"></div>
+  </div>
+  <div class="p-4 bg-white border border-purple-200/90 rounded-xl shadow-xs">
+    <div class="flex items-center justify-between mb-1">
+      <span class="font-mono text-xs font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200/70">Syntax-Aware Template</span>
+      <span class="text-[11px] font-mono text-purple-600">renders layout</span>
+    </div>
+    <div class="text-sm font-semibold text-zinc-900"><code class="font-mono text-xs bg-zinc-100 px-1.5 py-0.5 rounded">FixedLayoutTemplate.ifElse</code> manages braces &amp; indentation</div>
+  </div>
+  <div class="flex flex-col items-center">
+    <div class="w-0.5 h-3.5 bg-emerald-300"></div>
+    <div class="w-2 h-2 border-r-2 border-b-2 border-emerald-400 rotate-45 -mt-1.5"></div>
+  </div>
+  <div class="p-4 bg-emerald-50/50 border border-emerald-200/90 rounded-xl shadow-xs">
+    <div class="flex items-center justify-between mb-1">
+      <span class="font-mono text-xs font-bold text-emerald-700 bg-emerald-100/70 px-2 py-0.5 rounded border border-emerald-200/70">Output</span>
+      <span class="text-[11px] font-mono text-emerald-600">.java</span>
+    </div>
+    <div class="text-sm font-semibold text-zinc-900">Formatted Java Source Text</div>
+  </div>
+</div>
 
 * **Emitters are AST-Aware:** An `Emitter` understands what a `target.ast` node means. It inspects an AST record, dispatches child nodes to child emitters, and composes high-level syntax templates. However, an emitter never performs direct string formatting.
 * **Templates are Syntax-Aware:** A `Template` knows how Java constructs appear on the page. It manages indentation levels, braces, parentheses, commas, and line breaks. A template has zero knowledge of the AST: it only knows how to turn itself into a `String` at a requested indentation depth.

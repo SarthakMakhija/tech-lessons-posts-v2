@@ -16,8 +16,8 @@ When migrating a thirty-year-old enterprise system comprising **more than 14,000
 
 Before we explore how our architecture solved these challenges, we must first examine the five brutal hurdles we encountered in production.
 
-<div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600">
-  <strong class="text-zinc-900">Part 7 of 7</strong> · <a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a> · Previous: <a href="/en/blog/inside_a_transpiler_parser_tracing/" class="underline text-zinc-800 hover:text-black">Part 6 (Parser Tracing)</a>
+<div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600 leading-relaxed">
+  <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 7 of 7):</strong> Beginning from the 7-stage pipeline in <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Architecture</a> through <a href="/en/blog/inside_a_transpiler_eliminating_gotos/" class="underline text-zinc-800 hover:text-black">Part 3 (<code class="font-mono text-zinc-800">GOTO</code> elimination)</a> and <a href="/en/blog/inside_a_transpiler_parser_tracing/" class="underline text-zinc-800 hover:text-black">Part 6 (Parser Tracing)</a>, we now reach the final installment—where clean compiler design collides with real production messes across 14,000+ legacy files (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
 </div>
 
 ---
@@ -911,6 +911,12 @@ This blueprint is not specific to UniBasic. Almost every enterprise legacy migra
 * **Target JVM Ceilings and Cryptic Identifiers:** Large legacy batch programs exceed the JVM 64 KB method bytecode limit regardless of source syntax, and 1980s short variable names require a translation mapping like `DomainRegistry`.
 
 Because our pipeline strictly separates **Source AST** analysis (SEMA) from **Target AST** adaptation (Fact Promotion) and keeps generated code coupled only to a clean target runtime library, swapping the front end (Discovery, Lexer, Parser, and SEMA) allows the same architecture, Fact Promotion passes, multi-module `shell` packaging, and semantic hazard scans to drive migrations like **COBOL to Java**.
+
+---
+
+## When *Not* to Build a Deterministic Transpiler
+
+Before reaching the epilogue, one honest architectural caveat is worth stating: **you should not build a two-AST, 33-pass deterministic transpiler for every migration**. Building a full lexer, empirical grammar, target runtime, stub generator, and control-flow restructuring engine carries heavy upfront engineering cost. That investment paid off here because we faced over **14,000 legacy files**, no public formal grammar, and a hard requirement for reproducible, byte-identical output with strict runtime parity—where a pure LLM rewrite or ad-hoc regex script would drift silently across millions of lines. If you are migrating 150 well-isolated scripts, retiring functionality outright, or intentionally redesigning a product from scratch around new domain models, an AI-assisted rewrite backed by strong behavioral tests—or simply retiring the code—is usually far faster and cheaper than building a compiler.
 
 ---
 

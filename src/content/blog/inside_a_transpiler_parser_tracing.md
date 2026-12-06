@@ -20,8 +20,8 @@ Stepping through thousands of tokens in an interactive debugger quickly paralyze
 
 In this article, we explore how we brought observability into transpiler engineering: treating parser executions as hierarchical spans, sealing in-flight spans on failure, and generating diagnostic reports that pinpoint parser bugs in seconds.
 
-<div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600">
-  <strong class="text-zinc-900">Part 6 of 7</strong> · <a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a> · Also see: <a href="/en/blog/inside_a_transpiler_architecture/#stage-1-source-discovery" class="underline text-zinc-800 hover:text-black">Part 1 (Source Discovery)</a> &amp; <a href="/en/blog/inside_a_transpiler_foundations/#12-composable-statement-dispatch-parsers--transformers" class="underline text-zinc-800 hover:text-black">Part 4 (Modular Parsers)</a>
+<div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600 leading-relaxed">
+  <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 6 of 7):</strong> After walking through the 7-stage pipeline in <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Architecture</a>, modular parser registries in <a href="/en/blog/inside_a_transpiler_foundations/" class="underline text-zinc-800 hover:text-black">Part 4: Foundations</a>, and the target runtime layer in <a href="/en/blog/inside_a_transpiler_target_runtime/" class="underline text-zinc-800 hover:text-black">Part 5</a>, this installment shows how span-based parser tracing turns front-end grammar failures into seconds-long diagnosis (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
 </div>
 
 ---

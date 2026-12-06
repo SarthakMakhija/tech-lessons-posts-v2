@@ -23,6 +23,10 @@ All of that structural transformation happens across two distinct multi-pass rew
 
 In this article, we will examine how our Abstract Syntax Tree is modeled in Java 21, the architectural trade-offs behind heap-allocated immutable nodes versus cache-aligned contiguous buffers, why strict domain boundaries separate SEMA from Fact Promotion, and how micro-rewriters solve real-world language impedance mismatches through concrete examples.
 
+<div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600 leading-relaxed">
+  <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 2 of 7):</strong> In <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Transpiler Architecture</a>, we toured the 7-stage pipeline from extensionless file discovery and Pratt parsing to dumb code emission. This installment zooms into the two multi-pass rewrite stages—<strong>SEMA</strong> and <strong>Fact Promotion</strong>—that bridge UniBasic semantics and Java 21 rules (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
+</div>
+
 ---
 
 ## Modeling the Abstract Syntax Tree in Java 21
@@ -332,10 +336,10 @@ To keep nearly thirty rewrite passes maintainable and composable, both SEMA and 
 Rather than trying to solve all transformations in one monolithic, 5,000-line tree traversal, each transformation is partitioned into an isolated pass. Seventeen focused passes run sequentially in SEMA, and sixteen run sequentially in Fact Promotion. Every pass takes a program AST, performs one coherent transformation, and outputs a refined AST for the next pass.
 
 ### 2. Context Preservation via Explicit Registries
-Transformations often require whole-program knowledge. Rather than relying on global mutable state or thread-local singletons, context is collected upfront and passed down explicitly:
-* `TypeBindingCollector` scans files to construct symbol tables and track non-default types across subroutine calls.
-* `CommonRegistryBuilder` builds a dictionary of shared memory segments.
-* `DimRegistryBuilder` maps array names and equate aliases.
+Transformations often require whole-program knowledge. Rather than relying on global mutable state or thread-local singletons, dedicated collectors gather whole-program context upfront and pass it down explicitly:
+* **Symbol & type collector (`TypeBindingCollector`):** Scans files to build symbol tables and track non-default types across subroutine calls.
+* **Shared memory dictionary (`CommonRegistryBuilder`):** Maps named and unnamed `COMMON` blocks into positional slot registries.
+* **Dimensioned array dictionary (`DimRegistryBuilder`):** Records array names and equate aliases across each program.
 These immutable registries are handed directly into the constructors of the passes that require them.
 
 ### 3. External Visitors (`StatementRewriteVisitor`)
@@ -475,7 +479,9 @@ To resolve this, SEMA runs **cross-program type propagation**:
 
 Because programs can call other subroutines across deep call chains, this propagation runs iteratively across all programs in a **fixpoint loop**: each iteration propagates newly discovered types across call sites until a full pass across all 14,000 files yields zero new type discoveries.
 
-Once the symbol tables reach a stable fixpoint, `TypeStampingRewriter` performs a final rewrite pass over every AST, stamping the resolved `UnibasicType` onto every `Expression.Identifier` node. Downstream transformers and emitters can then generate exact Java types and method signatures without performing any guessing.
+Once the symbol tables reach a stable fixpoint, a final stamping pass (`TypeStampingRewriter`) walks every AST and attaches the resolved `UnibasicType` onto each identifier node (`Expression.Identifier`). Downstream transformers and emitters can then generate exact Java types and method signatures without performing any guessing.
+
+Before crossing from SEMA over to Fact Promotion, however, analyzing all 14,000 programs in memory at once confronts us with a practical scaling bottleneck that affects both multi-pass stages: **JVM heap pressure**.
 
 ---
 
@@ -593,6 +599,8 @@ public final class TranspileableSources implements Iterator<SourceFile> {
 ```
 
 By calling `files.remove()` inside `next()`, the reference to each file's inlined source string is severed the moment the file is handed to the parser. Once parsing finishes and produces the initial AST, the raw text becomes immediately eligible for garbage collection rather than remaining reachable until the entire repository finishes transpiling.
+
+With SEMA's Source AST enriched and whole-repository heap usage kept predictable, the Transformer converts those structured nodes into Java AST records—where the second half of our rewrite engine takes over.
 
 ---
 

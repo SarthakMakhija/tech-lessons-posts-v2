@@ -119,9 +119,9 @@
 
   <!-- Central Bridge Badge -->
   <g filter="url(#bridge-shadow)">
-    <rect x="415" y="231" width="150" height="28" rx="14" fill="#4f46e5" stroke="#818cf8" stroke-width="1.5" />
-    <circle cx="433" cy="245" r="3.5" fill="#a5b4fc" />
-    <text x="495" y="249" font-family="ui-monospace, monospace" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle" letter-spacing="0.5">AST Transformation</text>
+    <rect x="398" y="231" width="184" height="28" rx="14" fill="#4f46e5" stroke="#818cf8" stroke-width="1.5" />
+    <circle cx="414" cy="245" r="3.5" fill="#a5b4fc" />
+    <text x="498" y="249" font-family="ui-monospace, monospace" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle" letter-spacing="0.5">AST Transformation</text>
   </g>
 
   <!-- ========================================== -->
@@ -171,7 +171,7 @@
     <rect x="524" y="333" width="28" height="22" rx="6" fill="#16a34a" />
     <text x="538" y="348" font-family="ui-monospace, monospace" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">07</text>
     <text x="560" y="349" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#15803d">Emitter</text>
-    <text x="524" y="371" font-family="system-ui, sans-serif" font-size="10" fill="#64748b">Dumb string visitor that</text>
+    <text x="524" y="371" font-family="system-ui, sans-serif" font-size="10" fill="#64748b">Pure AST serializer that</text>
     <text x="524" y="384" font-family="system-ui, sans-serif" font-size="10" fill="#64748b">prints formatted Java code</text>
     <rect x="524" y="405" width="175" height="24" rx="6" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1" />
     <text x="611" y="420" font-family="ui-monospace, monospace" font-size="9" font-weight="600" fill="#16a34a" text-anchor="middle">Pure String Generator</text>

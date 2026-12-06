@@ -22,8 +22,8 @@ To bridge this chasm, the generated Java code relies on a dedicated target runti
 
 In this article, we explore why generated code requires a target runtime, how `UnibasicValue` preserves legacy semantics, how runtime calls are produced across the transpilation pipeline, why hardcoding runtime calls in AST transformers is an architectural anti-pattern, and how candidate abstractions enable contract-first development and automated stub generation.
 
-<div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600">
-  <strong class="text-zinc-900">Part 5 of 7</strong> · <a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a> · Also see: <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1 (Architecture)</a> &amp; <a href="/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/" class="underline text-zinc-800 hover:text-black">Part 2 (SEMA &amp; Fact Promotion)</a>
+<div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600 leading-relaxed">
+  <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 5 of 7):</strong> In <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Architecture</a>, we laid out the 7-stage pipeline, and in <a href="/en/blog/inside_a_transpiler_foundations/" class="underline text-zinc-800 hover:text-black">Part 4: Foundations</a>, we saw how Contract-First runtime stubs prevent drift between transpiler and runtime modules. This installment opens up the target runtime itself—<code class="font-mono text-zinc-800">UnibasicValue</code>, runtime call candidates, and automated stub generation (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
 </div>
 
 ---
@@ -524,7 +524,34 @@ new Statement.Assignment(
 Before transforming into Java, the Source AST passes through Semantic Analysis (SEMA). SEMA performs cross-program validation and decorates the AST with structural facts that the parser could not deduce from syntax alone:
 
 * **Variable Scope and Symbol Resolution:** SEMA determines whether an identifier is a local variable, a subroutine parameter, or a shared memory cell.
-* **COMMON Block Resolution:** UniBasic programs share state across subroutines using `COMMON` blocks (for example, `COMMON /SHARED/ BALANCE, STATUS`). Because separate files share this memory without passing arguments, SEMA resolves these declarations and rewrites variable access so subroutines read and write to shared runtime context holders.
+* **COMMON Block Resolution:** UniBasic programs share state across subroutines using `COMMON` blocks (for example, `COMMON /GNM/ GNM.MESSAGE` or an unnamed `COMMON BATCH.NAME, CRP.AXN`). Because separate files share a `COMMON` block **by slot position** rather than by variable name, SEMA resolves each declaration's slot index and rewrites reads and writes into runtime calls. Here is a minimal example directly from our integration tests (`CommonIntegrationTest`):
+
+```basic
+* Caller: ADV.SCREEN
+COMMON BATCH.NAME, CRP.AXN
+CRP.AXN = 'G'
+CALL TPS.LOOKUP
+
+* Callee: TPS.LOOKUP (different variable name at slot 2!)
+SUBROUTINE TPS.LOOKUP
+COMMON BATCH.NAME, CRP.ACTION
+PRINT CRP.ACTION
+RETURN
+```
+
+Even though `ADV.SCREEN` calls the second slot `CRP.AXN` and `TPS.LOOKUP` calls it `CRP.ACTION`, both transpile to slot `2` in `UnibasicRuntime`:
+
+```java
+// AdvScreen.java (writes slot 2 of unnamed COMMON)
+UnibasicRuntime.setCommon(UnibasicValue.from("CRP.AXN"), UnibasicValue.from(2), UnibasicValue.from("G"));
+TpsLookup.newInstance().tpsLookup();
+
+// TpsLookup.java (reads slot 2 of unnamed COMMON)
+UnibasicTerminalRuntime.println(UnibasicRuntime.getCommon(UnibasicValue.from("CRP.ACTION"), UnibasicValue.from(2)));
+```
+
+Named blocks (such as `COMMON /GNM/ GNM.MESSAGE`) follow the exact same positional mechanism through `UnibasicSessionRuntime.setCommon(UnibasicValue.from("GNM"), UnibasicValue.from("GNM.MESSAGE"), UnibasicValue.from(1), ...)`.
+
 * **Reference Cell Inference:** SEMA analyzes subroutine signatures across the whole codebase to determine which arguments are mutated by callees, marking those variables as requiring `Var<T>` reference cell wrappers.
 
 ### 3. Transformers: Transforming into Target AST with Runtime Calls
@@ -622,7 +649,7 @@ public Statement transform(Statement statement) {
 }
 ```
 
-At first glance, this approach seems straightforward. But across an industrial transpiler with over 40 distinct transformers (`ConvertTransformer`, `FieldAccessTransformer`, `InsertTransformer`, `ReadSeqTransformer`, `MatreadTransformer`, and others), this design introduces two crippling architectural flaws:
+At first glance, this approach seems straightforward. But across an industrial transpiler with over 40 distinct statement and operator transformers (covering string conversions, field extraction, dynamic insertions, sequential file reads, and matrix reads), this design introduces two crippling architectural flaws:
 
 1. **Knowledge of Runtime Calls is Scattered Across All Transformers:**
    Target class names (`"UnibasicRuntime"`), method names (`"replaceCharacters"`, `"insertIntoDynamicArray"`, `"get"`), argument orderings, and return types become scattered across dozens of transformer files. Because each transformer directly constructs the runtime invocation, any change in how a runtime call is represented, structured, or adapted in the AST ripples across every transformer. A transformer should only be responsible for transforming its specific source node, not for knowing how runtime calls are mechanically assembled.
@@ -803,10 +830,10 @@ We built a dedicated code generation tool inside our repository: `RuntimeStubGen
 
 Instead of maintaining stubs by hand, the generator uses Java reflection to inspect the candidate and mapping definitions:
 
-1. **`RuntimeCandidatesInspector`:** Scans all inner records declared in `RuntimeCallCandidates.class`. Because every record implements `EligibleForRuntimeCall`, the inspector instantiates each candidate with placeholder arguments to read its `runtimeTarget()`, examines argument counts, checks `optionalArgumentCount()`, and detects `canTakeAnyObject()`.
-2. **`RuntimeMappingsInspector`:** Iterates through every entry in `RuntimeCallMappings`, extracting method names, parameter arities, and min/max argument ranges.
-3. **Descriptor Merging:** Combines the inspected methods, deduplicating identical signatures across candidates and generating overloaded methods for optional parameters.
-4. **Code Emission:** Automatically generates complete Java source files for stub classes (`UnibasicRuntime.java`, `UnibasicValue.java`, `UnibasicGetResult.java`, and others):
+1. **Inspecting Candidate Records (`RuntimeCandidatesInspector`):** Scans all inner records implementing `EligibleForRuntimeCall` in `RuntimeCallCandidates.class`, instantiating each candidate with placeholder arguments to read its target signature, argument counts, and optional overload metadata.
+2. **Inspecting Built-In Function Mappings (`RuntimeMappingsInspector`):** Iterates through every entry in `RuntimeCallMappings`, extracting method names, parameter arities, and min/max argument ranges.
+3. **Merging Method Descriptors:** Combines the inspected methods, deduplicating identical signatures across candidates and generating overloaded methods for optional parameters.
+4. **Emitting Stub Classes:** Automatically generates complete Java source files for stub classes (`UnibasicRuntime.java`, `UnibasicValue.java`, `UnibasicGetResult.java`, and others):
 
 ```java
 // Automatically generated stub emitted by RuntimeStubGenerator:
