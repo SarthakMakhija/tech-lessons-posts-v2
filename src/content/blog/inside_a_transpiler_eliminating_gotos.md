@@ -10,7 +10,7 @@ comingSoon: true
 caption: "Inside a Transpiler (Part 3): Handling the Unhandleable: Eliminating GOTOs"
 ---
 
-In [Part 2: Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/), we explored how our transpiler bridges legacy UniBasic and modern Java across two separate AST rewriting stages: **Semantic Analysis (SEMA)** on the Source AST, and **Fact Promotion** on the Target AST.
+In [Part 2: Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/), we covered how our transpiler connects legacy UniBasic and modern Java across two separate AST rewriting stages: **Semantic Analysis (SEMA)** on the Source AST, and **Fact Promotion** on the Target AST.
 
 Once you separate Source AST cleanup from Target AST fixes, most language differences (like swapping constant names, adjusting 1-based arrays to 0-based arrays, or hoisting variable declarations) are straightforward to handle.
 
@@ -61,7 +61,7 @@ FOR PAYMENT = 1 TO 12
 ```
 
 ### Pattern 3: Skipping Ahead Inside a Loop
-Unlike Pattern 2, `GOTO SKIP.TAX` stays inside the current loop iteration instead of jumping straight to `NEXT`. When an order ID is missing, it skips the tax calculation line so `TAX.TOTAL` is not updated, yet it still executes the status assignment at `SKIP.TAX:` before the loop advances:
+Unlike Pattern 2, `GOTO SKIP.TAX` stays inside the current loop iteration instead of jumping straight to `NEXT`. When an order ID is missing, it skips the tax calculation line so `TAX.TOTAL` is not updated, yet it still runs the status assignment at `SKIP.TAX:` before the loop advances:
 
 ```basic
 FOR ORDER.IDX = 1 TO ORDER.COUNT
@@ -73,7 +73,7 @@ NEXT ORDER.IDX
 ```
 
 ### Pattern 4: Mutual `GOTO` Cycles
-Here, there is no `FOR` or `LOOP` keyword at all. `READNEXT` pulls the next record ID from an active query cursor (and executes `RETURN` when the cursor is empty), while `READ.NEXT.BATCH` and `COUNT.BATCH` bounce back and forth via `GOTO` to **build a loop purely out of labels**:
+Here, there is no `FOR` or `LOOP` keyword at all. `READNEXT` pulls the next record ID from an active query cursor and runs `RETURN` when the cursor is empty. `READ.NEXT.BATCH` and `COUNT.BATCH` bounce back and forth via `GOTO` to **build a loop purely out of labels**:
 
 ```basic
 READ.NEXT.BATCH:
@@ -92,7 +92,7 @@ After studying these patterns with Claude, we hit a key realization:
 
 > **We could not emit one single Java shape for all `GOTO` patterns.**
 
-When removing `GOTO`s, it is tempting to pick one rule and apply it everywhere: either wrap the whole class in one big `while (true) switch (state)` loop, or turn every label into a private Java method and convert every `GOTO` into a method call followed by `return;` (`this.targetMethod(); return;`).
+When removing `GOTO`s, it is tempting to pick one rule and apply it everywhere. You can either wrap the whole class in one big `while (true) switch (state)` loop, or turn every label into a private Java method and convert every `GOTO` into a method call followed by `return;` (`this.targetMethod(); return;`).
 
 Both single-shape approaches fail quickly in real code:
 
@@ -117,11 +117,11 @@ Both single-shape approaches fail quickly in real code:
   </div>
 </div>
 
-So we chose a different path. We finalized **distinct Java shapes** matched to each `GOTO` pattern:
+So we chose a different path. We defined **distinct Java shapes**, matched to each `GOTO` pattern:
 * A label jumping to itself becomes a `while (true)` loop with `continue;`.
 * A `GOTO` to the end of a loop becomes a Java `continue;`.
 * A forward skip inside a loop becomes a Java labelled block (`blockName: { ... break blockName; }`).
-* When a loop calls a helper label that uses `GOTO` to jump back into that calling loop, Java does not let the helper method run `continue;` on the enclosing loop. Instead, the helper throws a lightweight `UnibasicLoopLeave` signal (with no stack trace) so the calling loop catches it and runs `continue;` (`try { helper(); } catch (UnibasicLoopLeave e) { continue; }`).
+* When a loop calls a helper label that uses `GOTO` to jump back into that outer loop, Java does not let the helper method run `continue;` on the enclosing loop. Instead, the helper throws a lightweight `UnibasicLoopLeave` signal (with no stack trace), and the outer loop catches it and runs `continue;` (`try { helper(); } catch (UnibasicLoopLeave e) { continue; }`).
 * A one-way `GOTO` to another label becomes a private method call followed by `return;`.
 * Labels that jump back and forth in cycles (and *only* those cycles) become **small, isolated state machines** (a scoped `while (true)` loop driven by a state variable that calls each label in the cycle until it finishes).
 
@@ -212,7 +212,7 @@ SKIP.TAX:
 NEXT ORDER.IDX
 ```
 
-Here, `continue;` would skip setting `ORDER.STATUS` too. Instead, wrapping the skipped section in a **Java labelled block** lets `GOTO SKIP.TAX` transform into a clean `break skipTax;`:
+Here, `continue;` would skip setting `ORDER.STATUS` too. Instead, wrapping the skipped section in a **Java labelled block** lets `GOTO SKIP.TAX` turn into a clean `break skipTax;`:
 
 ```java
 // Generated Java Output (class wrapper, method signature, and setup omitted)
@@ -262,8 +262,8 @@ Instead of going through all 14 passes one by one, here are five key passes that
 1. **Retries (`SelfGotoLoopRewriter`):** Turns a label that jumps back to itself into a `while (true)` loop using `CONTINUE` for retries and `EXIT` if control can reach the end.
 2. **Loop `continue` (`GotoToNextIterationRewriter`):** Turns a `GOTO` inside a loop targeting a label right before `NEXT` or `REPEAT` (or at the top of a bare loop) into `CONTINUE` (using labelled `continue` across nested loops).
 3. **Forward loop skips (`ForwardGotoInLoopRewriter`):** Wraps statements between a forward `GOTO` and its target label inside a loop into a named block (`Statement.NamedBlock`), replacing the `GOTO` with a labelled exit (`break blockName;`).
-4. **Flattening block labels (`NestedLabelLifter`):** Moves labels written inside `IF`, `ELSE`, or `CASE` blocks up to the top level of the program, paired with a follow-on splitter (`AfterNestedLabelSplitter`) that extracts any trailing statements after the block so both normal execution and mid-block jumps still run them.
-5. **Mutual `GOTO` cycles (`StateMachineRewriter`):** Builds a label graph (`GotoGraph`) to isolate mutual `GOTO` cycles into **small state machines** (a `while (true)` loop driven by a state variable), running right after one-way calls (`GotoCallRewriter`) have already converted non-cyclic `GOTO`s into method calls followed by `return;`.
+4. **Flattening block labels (`NestedLabelLifter`):** Moves labels written inside `IF`, `ELSE`, or `CASE` blocks up to the top level of the program. A follow-on splitter (`AfterNestedLabelSplitter`) extracts any trailing statements after the block so both normal execution and mid-block jumps still run them.
+5. **Mutual `GOTO` cycles (`StateMachineRewriter`):** Builds a label graph (`GotoGraph`) to turn mutual `GOTO` cycles into **small state machines** (a `while (true)` loop driven by a state variable). This runs right after `GotoCallRewriter` has already converted one-way, non-cyclic `GOTO`s into method calls followed by `return;`.
 
 The order matters at every step. Once Phase 2 (**Loop Rewriting**) finishes, **no jumped-to label sits inside a loop**. Once Phase 3 (**Nested Lifting**) finishes, **every label is a top-level label**, leaving Phase 4 (**Calls, Cycles & Cleanup**) to convert the remaining top-level `GOTO`s into plain method calls or small, isolated state machines. Each pass stays simple because earlier passes have already simplified the tree.
 
@@ -465,4 +465,4 @@ At first, migrating thousands of legacy files full of `GOTO`s to Java looks impo
 * **Use Ordered Micro-Passes:** Fourteen ordered passes inside `GotoAnalyser` solve one small jump shape at a time on immutable ASTs.
 * **Keep `GOTO`s Out of Stage 5:** Every `Statement.Goto` is eliminated inside SEMA, so the Transformer only ever transforms structured control flow.
 
-With the Source AST cleanly structured, continue reading with **[Inside a Transpiler (Part 4): Foundations of an Industrial Transpiler](/en/blog/inside_a_transpiler_foundations/)** to see the core design principles (two-tier ASTs, dumb emitters, candidate decoupling, and engineering discipline) that kept the codebase healthy as it grew.
+With the Source AST cleanly structured, continue reading with **[Inside a Transpiler (Part 4): Foundations of an Industrial Transpiler](/en/blog/inside_a_transpiler_foundations/)** to see the core design principles (two-tier ASTs, dumb emitters, decoupled runtime verification, and engineering discipline) that kept the codebase healthy as it grew.

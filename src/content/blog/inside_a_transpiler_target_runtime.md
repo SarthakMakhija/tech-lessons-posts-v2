@@ -10,17 +10,17 @@ comingSoon: true
 caption: "Inside a Transpiler (Part 5): The Target Runtime for Transpiled Code"
 ---
 
-When engineers think about writing a transpiler, they usually picture the front end: lexing source text, building a parser, constructing an Abstract Syntax Tree (AST), and printing equivalent Java statements.
+When engineers think about writing a transpiler, they usually picture the front end: lexing source text, parsing it into an Abstract Syntax Tree (AST), and printing equivalent Java statements.
 
-In reality, parsing and AST transformations are only half the battle. 
+In reality, parsing and AST transformations are only half the work.
 
-A transpiler without a runtime library is an engine without a chassis. When migrating code between languages with fundamentally different execution models, you quickly realize that :h[**you cannot translate source syntax directly into bare target-language primitives**].
+A transpiler without a runtime library is an engine without a chassis. When migrating code between languages with very different execution models, you quickly realize that :h[**you cannot translate source syntax directly into bare target-language primitives**].
 
-UniBasic and Java reside on opposite ends of the language spectrum. UniBasic is dynamically typed, features 1-based indexing, executes subroutines via universal pass-by-reference, stores hierarchical data inside dynamic strings separated by ASCII delimiter bytes, and provides hundreds of specialized built-in functions. Java is statically typed, 0-based, passes references by value, and is built on immutable strings and strongly typed object graphs.
+UniBasic and Java sit on opposite ends of the language spectrum. UniBasic is dynamically typed, uses 1-based indexing, passes all subroutine arguments by reference, stores nested data inside dynamic strings separated by ASCII delimiter bytes, and includes hundreds of built-in functions. Java is statically typed, uses 0-based indexing, passes references by value, and relies on immutable strings and strongly typed objects.
 
-To bridge this chasm, the generated Java code relies on a dedicated target runtime library: an execution layer that emulates legacy dynamic semantics, delimiter-aware data structures, and built-in functions in Java.
+To bridge this gap, the generated Java code relies on a dedicated target runtime library: an execution layer that handles UniBasic's dynamic typing, delimiter-aware strings, and built-in functions in Java.
 
-In this article, we explore why generated code requires a target runtime, how `UnibasicValue` preserves legacy semantics, how runtime calls are produced across the transpilation pipeline, why hardcoding runtime calls in AST transformers is an architectural anti-pattern, and how candidate abstractions enable contract-first development and automated stub generation.
+In this article, we cover why generated code needs a target runtime, how `UnibasicValue` preserves UniBasic behavior, how runtime calls flow through the pipeline, why hardcoding runtime calls inside AST transformers causes problems, and how candidate records enable contract-first development and automated stub generation.
 
 <div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600 leading-relaxed">
   <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 5 of 7):</strong> In <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Architecture</a>, we laid out the 7-stage pipeline, and in <a href="/en/blog/inside_a_transpiler_foundations/" class="underline text-zinc-800 hover:text-black">Part 4: Foundations</a>, we saw how Contract-First runtime stubs prevent drift between transpiler and runtime modules. This installment opens up the target runtime itself, covering <code class="font-mono text-zinc-800">UnibasicValue</code>, runtime call candidates, and automated stub generation (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
@@ -30,31 +30,31 @@ In this article, we explore why generated code requires a target runtime, how `U
 
 ## Why the Transpiler Needs a Target Runtime
 
-To understand why a runtime library is indispensable, consider what happens when a simple UniBasic statement is encountered:
+To see why a runtime library is necessary, look at a simple UniBasic statement:
 
 ```basic
 RECORD<1, 2> = "PROCESSED"
 ```
 
-In UniBasic, `RECORD` is not a class instance or a two-dimensional matrix. It is a flat string whose dimensions are delimited by invisible control characters such as Attribute Marks (`@AM`, ASCII 254) and Value Marks (`@VM`, ASCII 253). 
+In UniBasic, `RECORD` is not a class instance or a two-dimensional matrix. It is a flat string whose dimensions are separated by invisible control characters such as Attribute Marks (`@AM`, ASCII 254) and Value Marks (`@VM`, ASCII 253).
 
-The statement above extracts the first attribute of `RECORD`, finds its second value, replaces that value with the string `"PROCESSED"`, and dynamically expands delimiters if the record did not already contain enough attributes.
+The statement above extracts the first attribute of `RECORD`, finds its second value, replaces that value with `"PROCESSED"`, and expands delimiters automatically if the record does not already have enough attributes.
 
-If the transpiler attempted to emit bare Java code for this single assignment, it would need to generate dozens of lines of delimiter splitting, boundary checks, empty-element padding, and buffer reconstruction across every field access: bloating generated code and potentially destroying JVM optimizations.
+If the transpiler emitted bare Java for this single assignment, every field access would expand into dozens of lines of delimiter splitting, bounds checks, empty-element padding, and string rebuilding. That would bloat the generated code and hurt JVM optimizations.
 
-Instead, the transpiler transforms that assignment into a single, clean runtime call:
+Instead, the transpiler turns that assignment into a single runtime call:
 
 ```java
 record = UnibasicRuntime.set(record, UnibasicValue.from(1), UnibasicValue.from(2), UnibasicValue.from("PROCESSED"));
 ```
 
-The runtime library absorbs the semantic complexity, keeping the emitted Java code clean, readable, and idiomatic.
+The runtime library handles the complexity, keeping the generated Java clean, readable, and idiomatic.
 
-### Type Binding: Mechanical Anchors Over Speculative Inference
+### Type Binding: Syntax Anchors Over Guessing Types
 
-When engineers design a transpiler for a dynamic language, the natural inclination is to pursue static type inference: *can we analyze assignments, deduce that `X` is an integer, and emit native `int x`?*
+When engineers build a transpiler for a dynamic language, the first instinct is often static type inference: *can we analyze assignments, deduce that `X` is an integer, and emit a native `int x`?*
 
-In UniBasic, speculative type inference quickly breaks down because variables are polymorphic by design:
+In UniBasic, guessing static types breaks down quickly because variables change type at runtime:
 
 ```basic
 RATE = 15          ; * Integer on line 10
@@ -62,13 +62,13 @@ RATE = "EXEMPT"    ; * String on line 85
 RATE<1, 2> = 450   ; * Delimited dynamic array on line 120
 ```
 
-If the transpiler speculatively infers `int rate`, line 85 fails to compile. If it infers `String rate`, line 10 loses arithmetic capabilities and line 120 fails. Attempting dataflow analysis to guess types across dynamic assignments produces fragile type graphs and cascading compilation failures.
+If the transpiler guesses `int rate`, line 85 fails to compile. If it guesses `String rate`, line 10 loses arithmetic and line 120 fails. Using dataflow analysis to guess types across dynamic assignments creates fragile type assumptions and widespread compile errors.
 
-Instead of speculative guessing, our transpiler adopts a deterministic strategy: **type binding** (implemented during Semantic Analysis by `TypeBindingCollector`). 
+Instead of guessing types, our transpiler uses a deterministic rule: **type binding** (implemented during Semantic Analysis by `TypeBindingCollector`).
 
-The philosophy is straightforward:
-* **Speculative inference asks:** *"What value might this variable hold at runtime?"* (Fragile)
-* **Mechanical anchoring asks:** *"Did the developer declare an explicit syntactic anchor for this variable?"* (Deterministic)
+The difference is simple:
+* **Type guessing asks:** *"What value might this variable hold at runtime?"* (Fragile)
+* **Syntax anchoring asks:** *"Did the code include an explicit syntax marker for this variable?"* (Deterministic)
 
 <div class="not-prose my-8 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950 font-sans">
 <div class="border-b border-zinc-200 bg-zinc-50 px-4 py-2.5 text-xs font-semibold text-zinc-600 dark:border-zinc-850 dark:bg-zinc-900 dark:text-zinc-400">
@@ -113,15 +113,15 @@ Strategy: Deterministic syntax anchors
 </div>
 </div>
 
-Consider how this plays out in subroutine declarations. When the transpiler encounters:
+Consider how this works in subroutine declarations. When the transpiler sees:
 
 ```basic
 SUBROUTINE PROCESS.ORDER(MAT INVENTORY, ORDER.ID, STATUS)
 ```
 
-The transpiler does not inspect subsequent lines to deduce what types are passed. The `MAT` keyword provides an unambiguous structural anchor:
+The transpiler does not scan the subroutine body to guess parameter types. The `MAT` keyword gives a clear syntax anchor:
 * `INVENTORY` is prefixed with `MAT`, so `TypeBindingCollector` binds it as a dimensioned array (`UnibasicValue[]`).
-* `ORDER.ID` and `STATUS` lack anchors, so they remain the default `UnibasicValue`.
+* `ORDER.ID` and `STATUS` have no anchors, so they stay the default `UnibasicValue`.
 
 The emitted Java method signature is immediately deterministic:
 
@@ -129,7 +129,7 @@ The emitted Java method signature is immediately deterministic:
 public void processOrder(UnibasicValue[] inventory, UnibasicValue orderId, UnibasicValue status)
 ```
 
-The complete matrix of anchors is compact and exhaustive:
+Here is the complete set of syntax anchors:
 
 <div class="not-prose my-8 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950 font-sans">
 <div class="border-b border-zinc-200 bg-zinc-50 px-4 py-2.5 text-xs font-semibold text-zinc-600 dark:border-zinc-850 dark:bg-zinc-900 dark:text-zinc-400">
@@ -212,13 +212,13 @@ Matrix parsing statement anchors destination identifier as a dimensioned array.
 </div>
 </div>
 
-By trading speculative inference for mechanical anchors, the transpiler guarantees predictable Java compilation while maintaining complete runtime compatibility with legacy UniBasic semantics.
+By using syntax anchors instead of type guessing, the transpiler guarantees predictable Java compilation while keeping full runtime compatibility with UniBasic.
 
 ---
 
 ## Inside `UnibasicValue`
 
-Because almost every UniBasic variable binds to `UnibasicValue`, this single runtime class carries the weight of UniBasic's dynamic execution rules. Rather than maintaining separate `String` and `BigDecimal` fields that can drift out of sync, `UnibasicValue` stores one canonical `String content` (`null` until assigned, reading as `""` everywhere) and interprets it on demand:
+Because almost every UniBasic variable binds to `UnibasicValue`, this single class carries UniBasic's dynamic rules. Instead of keeping separate `String` and `BigDecimal` fields that can drift out of sync, `UnibasicValue` stores one `String content` (`null` until assigned, which reads as `""` everywhere) and interprets it on demand:
 
 ```java
 // Note: Helper normalization and division methods trimmed for brevity
@@ -264,7 +264,7 @@ Four UniBasic behaviors fall directly out of this compact design:
 
 ## Three Ways the Transpiler Emits Runtime Calls
 
-Not all runtime invocations serve the same architectural purpose. When transpiling UniBasic into Java, the transpiler emits runtime calls through three distinct modalities depending on how the construct is parsed in the AST and executed at runtime:
+Not all runtime calls work the same way. Depending on how a UniBasic construct is parsed and executed, the transpiler emits runtime calls in three ways:
 
 <div class="not-prose my-8 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950 font-sans">
 <div class="border-b border-zinc-200 bg-zinc-50 px-4 py-2.5 text-xs font-semibold text-zinc-600 dark:border-zinc-850 dark:bg-zinc-900 dark:text-zinc-400">
@@ -367,23 +367,23 @@ public final class RuntimeCallMappings {
 }
 ```
 
-Whenever a developer writes `TOTAL = DCOUNT(RECORD, DELIM)`, the transpiler queries `RuntimeCallMappings.lookup(DCOUNT)` and eventually produces a direct invocation of `UnibasicRuntime.countDelimitedValues(record, delim)`.
+Whenever a program calls `TOTAL = DCOUNT(RECORD, DELIM)`, the transpiler looks up `DCOUNT` via `RuntimeCallMappings.lookup(DCOUNT)` and produces a direct call to `UnibasicRuntime.countDelimitedValues(record, delim)`.
 
 ### 2. Operations on `UnibasicValue`: Dynamic Instance Methods
 
-Because every plain identifier in UniBasic is bound to the `UnibasicValue` type, source operators cannot be translated into native Java operators:
-* **Java Has No Operator Overloading:** Java does not allow operators like `+`, `-`, or `*` on custom object types. An expression like `val1 + val2` where `val1` and `val2` are of type `UnibasicValue` will not compile in Java.
-* **Dynamic Coercion Rules:** In UniBasic, operators carry dynamic coercion semantics. Consider a statement like:
+Because plain UniBasic variables bind to `UnibasicValue`, source operators cannot become native Java operators:
+* **Java Has No Operator Overloading:** Java does not allow `+`, `-`, or `*` on custom classes. An expression like `val1 + val2` where both operands are `UnibasicValue` will not compile.
+* **Dynamic Coercion Rules:** UniBasic operators coerce values at runtime. Consider:
 
 ```basic
 RESULT = "100" + 5
 ```
 
-In UniBasic, `+` is strictly arithmetic addition, dynamically coercing the string `"100"` to a number to produce `105`.
+In UniBasic, `+` is always arithmetic addition, turning `"100"` into a number to produce `105`.
 
-Because Java cannot overload operators on classes and has no built-in knowledge of UniBasic dynamic coercions, arithmetic, comparisons, and concatenation are transformed into **instance method calls on `UnibasicValue`**.
+Because Java has no operator overloading and does not follow UniBasic's coercion rules, arithmetic, comparisons, and string concatenation become **instance method calls on `UnibasicValue`**.
 
-Rather than letting transformers instantiate method calls with ad-hoc strings, the transpiler funnels all `UnibasicValue` method construction through `UnibasicValueCalls`:
+Rather than letting transformers build method calls with ad-hoc strings, the transpiler routes all `UnibasicValue` method calls through `UnibasicValueCalls`:
 
 ```java
 // Note: Code trimmed for brevity
@@ -413,12 +413,12 @@ result = UnibasicValue.from("100").add(UnibasicValue.from(5));
 
 ### 3. Language Statements: Transforming First-Class Keywords
 
-UniBasic provides first-class language statements for operations that modern languages typically handle through libraries or specialized frameworks:
-* **String and Delimiter Transformations:** Statements like `CONVERT "," TO "|" IN CUSTOMER.RECORD` modify string characters and delimited structures directly.
-* **Database and File Operations:** Statements like `OPEN "CUSTOMERS" TO F.CUSTOMERS ELSE ...` manage file tables and conditional handle bindings.
-* **Dynamic Array Mutations:** Statements like `INS`, `DEL`, and `LOCATE` perform in-place mutations across multi-value strings.
+UniBasic has built-in statements for operations that Java handles through libraries:
+* **String and Delimiter Transformations:** Statements like `CONVERT "," TO "|" IN CUSTOMER.RECORD` modify string characters and delimited values directly.
+* **Database and File Operations:** Statements like `OPEN "CUSTOMERS" TO F.CUSTOMERS ELSE ...` open file tables and bind handles conditionally.
+* **Dynamic Array Mutations:** Statements like `INS`, `DEL`, and `LOCATE` edit multi-value strings in place.
 
-Java has no language keywords for character conversions or file handle bindings. The parser represents these operations as dedicated statement AST nodes (such as `Statement.Convert` or `Statement.Open`), and their respective transformers convert them into static runtime calls:
+Java has no built-in keywords for character conversion or file handle binding. The parser builds dedicated statement AST nodes (`Statement.Convert`, `Statement.Open`), and their transformers convert them into static runtime calls:
 
 ```java
 // Emitted Java Target for CONVERT:
@@ -432,7 +432,7 @@ fCustomers = UnibasicFileRuntime.openFile(UnibasicValue.from("CUSTOMERS"));
 
 ## How Runtime Code is Produced Across the Pipeline
 
-Runtime invocations do not appear out of thin air. They are the final result of a multi-stage transpilation pipeline where source text is progressively validated, enriched, and transformed.
+Runtime calls do not appear out of nowhere. They are built step by step as source text is checked, enriched, and transformed across the pipeline.
 
 Here is how source code moves through the transpiler stages into target runtime calls:
 
@@ -521,7 +521,7 @@ new Statement.Assignment(
 
 ### 2. SEMA (Semantic Analysis): Enriching the Tree
 
-Before transforming into Java, the Source AST passes through Semantic Analysis (SEMA). SEMA performs cross-program validation and decorates the AST with structural facts that the parser could not deduce from syntax alone:
+Before transforming to Java, the Source AST goes through Semantic Analysis (SEMA). SEMA runs cross-program checks and adds facts to the AST that the parser cannot see from syntax alone:
 
 * **Variable Scope and Symbol Resolution:** SEMA determines whether an identifier is a local variable, a subroutine parameter, or a shared memory cell.
 * **COMMON Block Resolution:** UniBasic programs share state across subroutines using `COMMON` blocks (for example, `COMMON /GNM/ GNM.MESSAGE` or an unnamed `COMMON BATCH.NAME, CRP.AXN`). Because separate files share a `COMMON` block **by slot position** rather than by variable name, SEMA resolves each declaration's slot index and rewrites reads and writes into runtime calls. Here is a minimal example directly from our integration tests (`CommonIntegrationTest`):
@@ -552,19 +552,19 @@ UnibasicTerminalRuntime.println(UnibasicRuntime.getCommon(UnibasicValue.from("CR
 
 Named blocks (such as `COMMON /GNM/ GNM.MESSAGE`) follow the exact same positional mechanism through `UnibasicSessionRuntime.setCommon(UnibasicValue.from("GNM"), UnibasicValue.from("GNM.MESSAGE"), UnibasicValue.from(1), ...)`.
 
-* **Reference Cell Inference:** SEMA analyzes subroutine signatures across the whole codebase to determine which arguments are mutated inside subroutines, marking those variables as requiring `Var<T>` reference cell wrappers.
+* **Reference Cell Inference:** SEMA checks subroutine signatures across the codebase to find which arguments are modified inside subroutines, marking those variables to use `Var<T>` reference cell wrappers.
 
 ### 3. Transformers: Transforming into Target AST with Runtime Calls
 
-Once SEMA has enriched the tree, the **Transformers** take over. Transformers are responsible for transforming UniBasic AST nodes into Java Target AST nodes.
+Once SEMA finishes, the **Transformers** convert UniBasic Source AST nodes into Java Target AST nodes.
 
-Whenever a UniBasic construct lacks a direct equivalent in Java, the transformer produces a `com.unibasictojava.transpiler.target.ast.Expression.RuntimeCall`.
+Whenever a UniBasic construct has no direct Java equivalent, the transformer creates a `com.unibasictojava.transpiler.target.ast.Expression.RuntimeCall`.
 
 ---
 
 ## Transforming Statements to the Target AST
 
-Let's look at a concrete transformation. Consider string character conversion via the `CONVERT` statement:
+Let's look at a concrete example: character conversion with `CONVERT`:
 
 ```basic
 CONVERT "," TO "|" IN CUSTOMER.RECORD
@@ -581,7 +581,7 @@ new Statement.Convert(
 );
 ```
 
-To translate this construct into Java, the transpiler must **transform** the source statement into a target Java assignment that captures the result of a runtime call. The target Java code we want to emit is:
+To translate this into Java, the transpiler turns the source statement into a Java assignment that saves the runtime call's return value. The Java output we want is:
 
 ```java
 customerRecord = UnibasicRuntime.replaceCharacters(customerRecord, UnibasicValue.from(","), UnibasicValue.from("|"));
@@ -622,13 +622,13 @@ While this is the target representation the code emitter needs to generate Java 
 
 ## Why Candidate Abstractions?
 
-Standard built-in functions like `DCOUNT` and `COUNT` map cleanly through `RuntimeCallMappings` because they are simple function-to-function translations.
+Built-in functions like `DCOUNT` and `COUNT` map cleanly through `RuntimeCallMappings` because they are simple function-to-function translations.
 
-However, when we build statement and operator transformers like `ConvertTransformer`, we face an architectural fork:
+However, when building statement and operator transformers like `ConvertTransformer`, we face a design choice:
 
 ### Option 1: Hardcoding Runtime Calls Inside Transformers
 
-The most intuitive, naive approach is to have each transformer instantiate `Expression.RuntimeCall` directly with hardcoded strings and class names:
+The most direct approach is for each transformer to create `Expression.RuntimeCall` itself using hardcoded class and method names:
 
 ```java
 // Option 1: ConvertTransformer directly hardcodes the runtime call
@@ -649,16 +649,16 @@ public Statement transform(Statement statement) {
 }
 ```
 
-At first glance, this approach seems straightforward. But across an industrial transpiler with over 40 distinct statement and operator transformers (covering string conversions, field extraction, dynamic insertions, sequential file reads, and matrix reads), this design introduces two crippling architectural flaws:
+At first glance, this looks simple. But in a production transpiler with over 40 statement and operator transformers (for string conversions, field extraction, dynamic insertions, file reads, and matrix reads), this creates two serious problems:
 
-1. **Knowledge of Runtime Calls is Scattered Across All Transformers:**
-   Target class names (`"UnibasicRuntime"`), method names (`"replaceCharacters"`, `"insertIntoDynamicArray"`, `"get"`), argument orderings, and return types become scattered across dozens of transformer files. Because each transformer directly constructs the runtime invocation, any change in how a runtime call is represented, structured, or adapted in the AST ripples across every transformer. A transformer should only be responsible for transforming its specific source node, not for knowing how runtime calls are mechanically assembled.
+1. **Runtime Call Details Get Scattered Across Transformers:**
+   Target class names (`"UnibasicRuntime"`), method names (`"replaceCharacters"`, `"insertIntoDynamicArray"`, `"get"`), argument order, and return types get duplicated across dozens of files. If the structure of a runtime call changes, you have to update every transformer. A transformer should only convert its source AST node, not assemble runtime calls by hand.
 
 2. **We Cannot Generate Runtime Stubs:**
-   This is the fatal flaw. When runtime calls are embedded as ad-hoc strings inside individual transformer methods, :h[**there is no centralized model or catalog that tooling can inspect**].
-   In a large migration project, transpiler engineers and runtime engineers work in parallel. How does the runtime team know what classes, methods, parameter types, and optional overloads they need to implement?
-   With hardcoded runtime calls, they cannot know. You cannot write a code generator or reflection tool to scan the codebase and emit `UnibasicRuntime.java` because the requirements are locked away as opaque strings inside AST transformation algorithms.
-   The runtime team is blocked, forced to either read through transpiler source code manually or wait for runtime test failures. Contract-first development becomes impossible.
+   This is the bigger issue. When runtime calls are hidden as raw strings inside transformer methods, :h[**there is no central catalog that tooling can read**].
+   In a large migration, transpiler engineers and runtime engineers work in parallel. How does the runtime team know which classes, methods, parameter types, and overloads to implement?
+   With hardcoded strings, they cannot. You cannot scan the codebase to generate `UnibasicRuntime.java` because the required signatures are buried inside transformer methods.
+   The runtime team is blocked, forced to read transpiler code by hand or wait for test failures. Contract-first development becomes impossible.
 
 ### Option 2: Centralized Candidates (`EligibleForRuntimeCall`)
 
@@ -741,7 +741,7 @@ public final class ConvertTransformer extends Transformer {
 }
 ```
 
-The transformer contains zero knowledge of target class names or method strings. It simply wraps the source AST node into a `ConvertCandidate` and delegates resolution to `RuntimeCallFactory`.
+The transformer knows nothing about target class names or method strings. It wraps the source arguments in a `ConvertCandidate` and passes it to `RuntimeCallFactory`.
 
 <div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 p-5 font-sans space-y-2.5">
   <div class="text-sm font-bold text-zinc-900">What Is <code>applyRules</code>?</div>
@@ -859,19 +859,19 @@ public final class UnibasicRuntime {
 
 ### The Architectural Wins
 
-1. **Zero Developer Blockage:** On day one, the transpiler team ran `./gradlew :tools:generateRuntimeStubs`. The transpiler built and validated generated Java code immediately against these stubs. Simultaneously, the runtime team checked out the generated contracts and wrote implementations against their own test suite.
-2. **Zero Interface Drift:** Whenever a transpiler engineer introduced a new language feature requiring a runtime helper, they added a single record to `RuntimeCallCandidates`. Re-running the stub generator instantly updated the runtime interface contract.
-3. **Contract-First Rigor:** The interface between the transpiler and the runtime was never a vague document or a set of informal agreements. It was a concrete, typed, and automated code contract enforced by the transpiler itself.
+1. **Zero Developer Blockage:** On day one, the transpiler team ran `./gradlew :tools:generateRuntimeStubs`. The transpiler built and tested generated Java code right away against these stubs, while the runtime team checked out the generated contracts and implemented them against their own tests.
+2. **Zero Interface Drift:** Whenever a transpiler engineer added a language feature needing a runtime helper, they added one record to `RuntimeCallCandidates`. Re-running the stub generator updated the runtime contract immediately.
+3. **Typed Contract Enforcement:** The boundary between the transpiler and the runtime was never a stale document or verbal agreement. It was a typed code contract generated and checked by the build.
 
 ---
 
 ## Summary
 
-A transpiler is far more than a syntax printer. When migrating legacy applications into modern languages, the runtime library acts as the foundational execution layer that makes semantic equivalence possible.
+A transpiler is more than a syntax printer. When migrating legacy apps into a modern language, the runtime library provides the execution layer that preserves original behavior.
 
-By isolating runtime mapping definitions in `RuntimeCallMappings`, wrapping complex statements into `RuntimeCallCandidates`, and funneling call construction through `RuntimeCallFactory`, we achieved:
-* **Clean, unpolluted transformers** that focus entirely on AST structure.
-* **A unified, decoupled runtime interface** free of hardcoded strings or brittle signatures.
-* **Automated stub generation** that enabled parallel, contract-first development across transpiler and runtime teams.
+By keeping built-in functions in `RuntimeCallMappings`, wrapping statements in `RuntimeCallCandidates`, and building calls through `RuntimeCallFactory`, we achieved:
+* **Clean transformers** that focus only on AST structure.
+* **A central runtime interface** free of hardcoded strings or fragile signatures.
+* **Automated stub generation** that let transpiler and runtime teams work in parallel from day one.
 
-In the next article of this series, we will examine: **[Inside a Transpiler (Part 6): Observability in Transpilers: Parser Tracing](/en/blog/inside_a_transpiler_parser_tracing/)**, exploring how span-based tracing, diagnostics, and grammar disambiguation bring deep observability to recursive-descent parsers.
+Next in the series: **[Inside a Transpiler (Part 6): Observability in Transpilers: Parser Tracing](/en/blog/inside_a_transpiler_parser_tracing/)**, where we show how span-based tracing and diagnostics pinpoint recursive-descent parser failures in seconds.

@@ -16,29 +16,29 @@ In the [introduction to this series](/en/blog/inside_a_transpiler_introduction/)
   <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 4 of 7):</strong> After walking through the 7-stage pipeline in <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Architecture</a>, multi-pass SEMA and Fact Promotion in <a href="/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/" class="underline text-zinc-800 hover:text-black">Part 2</a>, and structured <code class="font-mono text-zinc-800">GOTO</code> elimination in <a href="/en/blog/inside_a_transpiler_eliminating_gotos/" class="underline text-zinc-800 hover:text-black">Part 3</a>, this installment steps back to examine the five engineering principles keeping the transpiler maintainable at 14,000-file scale (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
 </div>
 
-Transpiling legacy code at this scale is not a syntax-mapping exercise; it is an exercise in rigorous transpiler engineering. Before diving into the mechanics of parsing, semantic analysis, and control-flow deconstruction, we need to examine the bedrock principles that keep a large transpiler maintainable.
+Transpiling legacy code at this scale takes more than mapping syntax one line at a time. Before we look at parsing, semantic analysis, and removing `GOTO`s, let us examine the core design principles that keep a large transpiler maintainable.
 
 ---
 
 ## The Fragile Prototype Trap
 
-Transpilers are deceptively easy to start.
+Transpilers look easy to start.
 
-When you look at simple, linear code, direct one-to-one translation seems completely within reach:
+With simple, straight-line code, direct one-to-one translation seems within reach:
 
 ```basic
 X = 10
 PRINT X
 ```
 
-It is tempting to think you can simply walk the source syntax and emit matching Java strings on the fly:
+It is tempting to walk the source syntax and print matching Java strings on the fly:
 
 ```java
 var x = 10;
 System.out.println(x);
 ```
 
-This creates an illusion of rapid progress. That illusion collapses the moment you encounter even a minimal real-world program:
+This makes progress feel fast at first. That feeling breaks down the moment you hit even a small real-world program:
 
 ```basic
 DIM SCORES(3)
@@ -53,17 +53,17 @@ ADD.SCORE:
 RETURN
 ```
 
-Suddenly, naive one-to-one string emission completely falls apart:
+Naive one-to-one string printing falls apart right away:
 
-* **Scope Mismatch:** In UniBasic, `ADD.SCORE` is just an address label sharing the main routine's variable scope. In Java, it must become a private method (`addScore()`). Because both the main routine and this method read and mutate `TOTAL`, `TOTAL` cannot be a local variable (`var total = 0;`). It must be promoted to a class-level instance field (`this.total`).
-* **Lexical Scope Traps:** If a variable is first assigned inside a loop or conditional block, declaring it with `var` inside that block traps it inside Java's curly braces, making it inaccessible after the block ends.
+* **Scope Mismatch:** In UniBasic, `ADD.SCORE` is just an address label sharing the main routine's variable scope. In Java, it must become a private method (`addScore()`). Because both the main routine and this method read and update `TOTAL`, `TOTAL` cannot be a local variable (`var total = 0;`). It must be promoted to a class-level instance field (`this.total`).
+* **Block Scope Traps:** If a variable is first assigned inside a loop or conditional block, declaring it with `var` inside that block traps it inside Java's curly braces. Code after the block cannot read it.
 * **Array Semantics:** UniBasic arrays are 1-indexed, dynamically sized structures, not native 0-indexed Java arrays.
 
-In transpiler engineering, :h[**the first 90% of the syntax represents 10% of the complexity**]. Ad-hoc converters that try to emit Java directly from source constructs quickly devolve into an unmaintainable tangle of global flags, ad-hoc string replacements, and brittle edge-case patches.
+In transpiler engineering, :h[**the first 90% of the syntax represents 10% of the complexity**]. Converters that try to emit Java directly from source syntax quickly turn into an unmaintainable mess of global flags, ad-hoc string replacements, and brittle edge-case patches.
 
-To survive tens of thousands of legacy files, :h[a transpiler cannot be a syntactic string mapper; it must be built on **strict architectural foundations**].
+To handle tens of thousands of legacy files, :h[a transpiler cannot just swap syntax strings. It must be built on **strict architectural foundations**].
 
-We organize these foundations into five core architectural pillars:
+We organize these foundations into five core pillars:
 
 <div class="grid grid-cols-1 md:grid-cols-2 gap-5 my-8 font-sans">
   <div class="p-6 bg-gradient-to-br from-indigo-50/50 via-white to-white border border-indigo-200/80 rounded-2xl flex flex-col justify-between hover:shadow-md hover:border-indigo-300 transition-all duration-300">
@@ -219,17 +219,17 @@ We organize these foundations into five core architectural pillars:
 
 ## Pillar 1: Two-Tier ASTs & Modular Syntax Analysis
 
-Before transforming legacy code, the transpiler must ingest and model it faithfully in its native structure, completely isolated from target-language concepts. Pillar 1 establishes this foundation through three decoupled layers:
+Before transforming legacy code, the transpiler must parse and model it in its native structure, completely separate from Java concepts. Pillar 1 sets up this foundation through three decoupled layers:
 
-* [**1.1 Strict Separation of Source and Target AST**](#11-strict-separation-of-source-and-target-ast): Maintaining two completely independent, sealed AST hierarchies joined by a dedicated transformer layer.
+* [**1.1 Strict Separation of Source and Target AST**](#11-strict-separation-of-source-and-target-ast): Keeping two independent, sealed AST hierarchies joined by a dedicated transformer layer.
 * [**1.2 Composable Statement Dispatch (Parsers & Transformers)**](#12-composable-statement-dispatch-parsers--transformers): Dispatching compound statements recursively through registry-driven parsers and transformers.
 * [**1.3 Modular Expression Parsing via Pratt Parselets**](#13-modular-expression-parsing-via-pratt-parselets): Parsing complex expressions across 10+ precedence levels using modular, extensible parselets.
 
 ### 1.1 Strict Separation of Source and Target AST
 
-A common mistake in transpiler design is attempting to use a single AST: creating a single "hybrid" AST where source language constructs and target language constructs are crammed into the same AST nodes.
+A common mistake in transpiler design is using a single "hybrid" AST where source constructs and target constructs live in the same node types.
 
-In a single hybrid AST, individual nodes are forced to accommodate both worlds. An assignment or statement node must hold UniBasic concepts (such as matrix dimensioning, dynamic multi-value indices, or common block pointers) alongside Java concepts (such as visibility modifiers, static vs. instance designations, and target types). Traversal logic becomes cluttered with defensive checks: is this node still in its source form, or has it already been partially transformed into target Java? Changes to the source grammar inadvertently ripple into target generation, and changes to the target Java output force changes to the source AST.
+In a single hybrid AST, each node has to hold both worlds. An assignment or statement node ends up carrying UniBasic details (such as matrix dimensioning, dynamic multi-value indices, or common block pointers) alongside Java details (such as visibility modifiers, static vs. instance flags, and target types). Every tree pass gets cluttered with defensive checks: is this node still in its source form, or has part of it already been converted to Java? Changes to the source grammar ripple into Java output, and changes to the Java output force changes to the source AST.
 
 In our architecture, the boundary between the source language and target language is absolute. We maintain :h[**two completely independent, sealed AST hierarchies**]:
 
@@ -288,11 +288,11 @@ In our architecture, the boundary between the source language and target languag
   </div>
 </div>
 
-* **The Source AST (`source.ast`):** Models the grammar and semantics of the source language exclusively. It contains sealed records like `Statement.If`, `Statement.MatRead`, `Statement.GoSub`, and `Expression.FieldAccess`. It knows nothing about Java, classes, visibility modifiers, or JVM types.
+* **The Source AST (`source.ast`):** Models only the grammar and semantics of UniBasic. It contains sealed records like `Statement.If`, `Statement.MatRead`, `Statement.GoSub`, and `Expression.FieldAccess`. It knows nothing about Java, classes, visibility modifiers, or JVM types.
 * **The Target AST (`target.ast`):** Models the structure of Java 17. It contains sealed records like `Statement.Class`, `Statement.Method`, `Statement.LocalDeclaration` and `Statement.TryCatch`. It knows nothing about UniBasic syntax or legacy semantics.
-* **The Transformer Layer (`com.unibasictojava.transpiler.transformer`):** :h[The layer that acts as the bridge between the two worlds.] A dedicated suite of specialized transformers (`StatementsTransformer`, `ExpressionTransformer`, `CallTransformer`, and others) translates the analyzed and semantically enriched Source AST into a clean Target AST.
+* **The Transformer Layer (`com.unibasictojava.transpiler.transformer`):** :h[The bridge between the two worlds.] A set of focused transformers (`StatementsTransformer`, `ExpressionTransformer`, `CallTransformer`, and others) converts the analyzed and enriched Source AST into a clean Target AST.
 
-Once a program crosses this bridge, :h[no source AST node ever appears in the pipeline again]. Keeping the two representations strictly decoupled ensures that changes to the UniBasic grammar never ripple into Java code emission, and enhancements to Java output never complicate source parsing.
+Once a program crosses this bridge, :h[no source AST node ever appears in the pipeline again]. Keeping the two ASTs strictly separate ensures that UniBasic grammar changes never affect Java code emission, and improvements to Java output never complicate source parsing.
 
 ### 1.2 Composable Statement Dispatch (Parsers & Transformers)
 
@@ -312,7 +312,7 @@ public Statement parseStatement() {
 }
 ```
 
-Every time a new statement construct is supported, this central class must be modified, creating merge conflicts, breaking existing logic, and forcing monolithic unit tests.
+Every time you add a new statement, you have to edit this central class. That creates merge conflicts, risks breaking existing logic, and forces huge unit tests.
 
 **Composable Statement Parsing: `StatementParser` & `StatementParserRegistry`**
 
@@ -349,13 +349,13 @@ parsers.put(TokenType.For,  new ForParser(cursor, statementParser)::parse); // [
 
 When `IfParser` needs to parse statements inside a `THEN` or `ELSE` block, it delegates right back to `statementParser.parse()`.
 
-This creates an apparent chicken-and-egg problem: `StatementParser` needs the registry to dispatch statements, while parsers inside the registry need `StatementParser` to parse nested statements. We resolve this cleanly by passing `StatementParser` (`this`) into the registry's constructor. Because child parsers only invoke `statementParser.parse()` when actively parsing a file (never during construction), `StatementParser` is already fully initialized before any parser executes.
+This creates an apparent chicken-and-egg problem: `StatementParser` needs the registry to dispatch statements, while parsers inside the registry need `StatementParser` to parse nested statements. We solve this cleanly by passing `StatementParser` (`this`) into the registry's constructor. Because child parsers only call `statementParser.parse()` while parsing a file (never during construction), `StatementParser` is already fully initialized before any parser runs.
 
 Adding a new language construct to the grammar (such as `MATBUILD`) is :h[strictly additive: implement an isolated parser class and register it in `StatementParserRegistry`].
 
 **The Architectural Mirror: `StatementsTransformer` & `StatementsTransformerRegistry`**
 
-Crucially, this exact composition model is mirrored in the **Transformer Layer**:
+This exact composition model is mirrored in the **Transformer Layer**:
 
 * **`StatementsTransformer`:** Dispatches a single UniBasic `Statement` (or a `List<Statement>`) to its dedicated transformer.
 * **`StatementsTransformerRegistry`:** Maps each concrete Source AST class (`Statement.If.class`, `Statement.Loop.class`, `Statement.MatRead.class`) to its specialized `Transformer`.
@@ -370,11 +370,11 @@ transformers.put(Statement.Loop.class, new LoopTransformer(statementsTransformer
 
 When transforming the statements in its `THEN` branch, `IfTransformer` calls back into `statementsTransformer.transformAll(statement.thenStatements())`.
 
-:h[This symmetry between parsing and transformation makes the codebase remarkably intuitive]: whether you are parsing UniBasic syntax into a Source AST or transforming a Source AST into a Target AST, the dispatch and composition model is identical.
+:h[This symmetry between parsing and transformation makes the codebase easy to follow]: whether you are parsing UniBasic syntax into a Source AST or converting a Source AST into a Target AST, the dispatch and composition pattern is the same.
 
 ### 1.3 Modular Expression Parsing via Pratt Parselets
 
-While statements follow predictable keyword-led grammar boundaries, expressions are inherently recursive and operator-heavy.
+Statements start with predictable keywords, while expressions are recursive and full of operators.
 
 In standard recursive descent, every operator precedence level requires a dedicated grammar method:
 
@@ -384,7 +384,7 @@ parseExpression() -> parseOr() -> parseAnd() -> parseEquality()
                   -> parseMultiplicative() -> parseUnary() -> parsePrimary()
 ```
 
-With 10+ distinct precedence levels, standard recursive descent collapses under its own weight: each precedence tier demands its own grammar method, and evaluating even a simple integer literal cascades through a deeply chained stack of 10+ method calls. Modifying precedence or introducing new operators forces you to rewire the entire call hierarchy.
+With 10+ precedence levels, standard recursive descent gets heavy fast. Each level needs its own grammar method, and parsing even a plain integer literal walks through a stack of 10+ chained method calls. Changing precedence or adding an operator forces you to rewire the whole call chain.
 
 **Pratt Parsing: Precedence as a Numeric Floor**
 
@@ -416,18 +416,18 @@ public Expression parse(Precedence minimumPrecedence) {
 
 **Prefix vs. Infix Parselets**
 
-Every token role is encapsulated in a tiny, single-purpose **Parselet**:
+Each token role lives in a small, single-purpose **Parselet**:
 
-* **`PrefixParselet` (At the start of an expression):** Handles constructs that introduce a value without a left-hand operand, such as literals (`42`, `"hello"`) or unary operators (`-X`, `NOT flag`).
+* **`PrefixParselet` (At the start of an expression):** Handles tokens that start an expression without a left-hand operand, such as literals (`42`, `"hello"`) or unary operators (`-X`, `NOT flag`).
 * **`InfixParselet` (Between or after sub-expressions):** Handles operators that combine or transform existing sub-expressions, such as binary arithmetic (`+`, `*`), string concatenation (`:`), or comparisons (`=`, `#`, `>`).
 
 Left-associativity falls out naturally: when an infix parselet parses its right-hand side, it passes its own precedence as `minimumPrecedence`. The right-hand side automatically stops before consuming another operator at the same precedence level, correctly nesting `(A + B) + C`.
 
 **Self-Contained Parselets & The `ParseletRegistry`**
 
-By decoupling token dispatch into `ParseletRegistry`, expressions are parsed by focused, reusable parselets rather than monolithic parser methods.
+By moving token dispatch into `ParseletRegistry`, small reusable parselets handle expressions instead of one giant parser class.
 
-Rather than creating a distinct class for every single operator, a generic parselet like `BinaryOperatorParselet` handles entire groups of binary operations (`+`, `-`, `*`, `/`, `AND`, `OR`) simply parameterized by their `Precedence` level. Specialized parselets are reserved for constructs with unique parsing behavior (such as `LessThanParselet`, `OpenParenthesesParselet`, or `WholeNumberLiteralParselet`).
+Instead of writing a separate class for every operator, a generic parselet like `BinaryOperatorParselet` handles whole groups of binary operations (`+`, `-`, `*`, `/`, `AND`, `OR`), parameterized by their `Precedence` level. Dedicated parselets are only needed for syntax with special rules (such as `LessThanParselet`, `OpenParenthesesParselet`, or `WholeNumberLiteralParselet`).
 
 For example, parsing a whole number literal is as simple as:
 
@@ -474,68 +474,68 @@ infixParselets.put(TokenType.Slash, new BinaryOperatorParselet(Precedence.Multip
 
 ## Pillar 2: Semantic Analysis via Micro-Rewriters
 
-Once an AST is parsed syntactically, the transpiler must determine what that syntax actually means. Pillar 2 structures semantic analysis into two foundational principles:
+Once the parser builds a syntax tree, the transpiler has to figure out what the code means. Pillar 2 splits semantic analysis around two core ideas:
 
-* [**2.1 Syntax vs. Meaning (Never Mix Parsing with SEMA)**](#21-syntax-vs-meaning-never-mix-parsing-with-sema): Isolating syntactic validation from semantic meaning so files parse independently in parallel without cross-file locks.
-* [**2.2 Multi-Pass Micro-Rewriters (Over a "God Visitor")**](#22-multi-pass-micro-rewriters-over-a-god-visitor): Replacing monolithic visitors with composable, single-purpose micro-rewriters operating over immutable ASTs.
+* [**2.1 Syntax vs. Meaning (Never Mix Parsing with SEMA)**](#21-syntax-vs-meaning-never-mix-parsing-with-sema): Separating syntax checking from meaning so files parse in parallel without cross-file locks.
+* [**2.2 Multi-Pass Micro-Rewriters (Over a "God Visitor")**](#22-multi-pass-micro-rewriters-over-a-god-visitor): Replacing one giant visitor with small, single-purpose micro-rewriters over immutable ASTs.
 
 ### 2.1 Syntax vs. Meaning (Never Mix Parsing with SEMA)
 
-A parser's sole responsibility is **syntactic validation**:
+A parser's only job is **syntax checking**:
 > *"Does this sequence of tokens conform to the formal grammar of the language?"*
 
-It should construct an Abstract Syntax Tree that faithfully mirrors the code structure as written, and then stop. :h[Giving that syntax **meaning** is the responsibility of a completely separate stage: **Semantic Analysis (SEMA)**].
+It builds an Abstract Syntax Tree that matches the code as written, and then stops. :h[Giving that syntax **meaning** belongs to a separate stage: **Semantic Analysis (SEMA)**].
 
-A common pitfall in transpiler design is attempting to resolve the meaning of constructs during parsing. In a legacy language like UniBasic, trying to mix semantics into parsing creates major roadblocks:
+A common trap in transpiler design is trying to figure out what code means during parsing. In UniBasic, mixing semantics into parsing creates major roadblocks:
 
 1. **Syntactic Ambiguity Cannot Be Resolved Locally:**
    In UniBasic, reading a dimensioned array and invoking a user-defined function share identical syntax:
    ```basic
    RESULT = VALUE(INDEX)
    ```
-   Syntactically, this is simply an identifier followed by parenthesized arguments. If the parser attempts to decide whether this is an array lookup or a function call, it must know whether `VALUE` was declared in a `DIM` statement, included via an external `$INCLUDE` file, or defined as an external function. Because declarations in legacy code can appear anywhere (or inside external files), trying to resolve this during parsing requires premature symbol lookups and fragile backtracking. The parser should simply produce an invocation or subscript syntax node, leaving semantic disambiguation for later.
+   Syntactically, this is simply an identifier followed by parenthesized arguments. If the parser tries to decide whether this is an array lookup or a function call, it has to know whether `VALUE` was declared in a `DIM` statement, included via an external `$INCLUDE` file, or defined as an external function. Because declarations in legacy code can appear anywhere (or inside external files), trying to resolve this during parsing requires premature symbol lookups and fragile backtracking. The parser should simply produce a call or subscript syntax node, leaving semantic disambiguation for later.
 
-2. **Shared State Syntactically Mimics Local Variables:**
-   UniBasic programs share global memory across processes using `COMMON` blocks (`COMMON /GLOBAL/ TOTAL, COUNTER`). Syntactically, an assignment like `TOTAL = 100` looks completely identical to assigning a local variable. The parser cannot know if `TOTAL` is a local variable or a shared inter-program reference without consulting a shared memory catalog. The parser should simply record `TOTAL` as an identifier, leaving shared memory mapping to SEMA.
+2. **Shared State Looks Like Local Variables:**
+   UniBasic programs share global memory across processes using `COMMON` blocks (`COMMON /GLOBAL/ TOTAL, COUNTER`). Syntactically, an assignment like `TOTAL = 100` looks identical to assigning a local variable. The parser cannot know if `TOTAL` is a local variable or a shared inter-program reference without checking a shared memory table. The parser should record `TOTAL` as a plain identifier, leaving shared memory mapping to SEMA.
 
 3. **Loss of Parallel Parsing Across 14,000 Files:**
    When parsing is strictly syntactic, :h[every source file can be parsed completely in isolation]. You can parse all 14,000 files concurrently in parallel across all CPU cores in seconds, because the parser never needs to read external files, load symbol tables, or resolve cross-program dependencies. If parsing required resolving symbols or included types, you would be forced into a slow, sequential dependency graph where parsing one file blocks on analyzing its dependencies.
 
-By strictly isolating the parser, it produces a clean, purely syntactic `source.ast.UnibasicProgram`. All symbol resolution, type binding, DIM rewriting, common block bindings, and equate substitutions are deferred to **Semantic Analysis (SEMA)**.
+By keeping the parser isolated, it produces a clean, syntax-only `source.ast.UnibasicProgram`. All symbol resolution, type binding, DIM rewriting, common block bindings, and equate substitutions wait until **Semantic Analysis (SEMA)**.
 
 ### 2.2 Multi-Pass Micro-Rewriters (Over a "God Visitor")
 
-Once the parser completes syntactic validation, you have a raw, purely syntactic Source AST where expressions are just identifiers, literals, and operators.
+Once parsing finishes, you have a raw, syntax-only Source AST where expressions are just identifiers, literals, and operators.
 
 This is where **Semantic Analysis (SEMA)** begins.
 
-The purpose of semantic analysis is to inspect, enrich, and disambiguate this AST based on the language's execution model:
+Semantic analysis inspects, enriches, and disambiguates this AST using UniBasic's execution rules:
 * Resolving whether an identifier refers to a local variable, a dimensioned array, or an entry in shared inter-program memory.
 * Substituting constants defined across `$INCLUDE` files (`EQUATE`).
 * Restructuring legacy jump mechanics (`GOTO`, `RETURN TO`).
 
 **The "God Visitor" Antipattern in SEMA**
 
-Many transpilers attempt semantic analysis with a monolithic "God Visitor": a single class with thousands of lines of code that traverses the entire AST, maintaining complex internal stacks to track scopes, labels, common blocks, and types simultaneously.
+Many transpilers run semantic analysis inside one huge "God Visitor": a multi-thousand-line class that walks the entire AST while juggling internal stacks for scopes, labels, common blocks, and types all at once.
 
-God Visitors are a testing and maintenance nightmare. A bug fix made to handle dimensioned array indexing inside a loop inadvertently breaks variable scoping or label resolution elsewhere, because all semantic concerns share the same mutable traversal state and visitor methods.
+God Visitors are hard to test and maintain. Fixing dimensioned array indexing inside a loop can break variable scoping or label resolution somewhere else because every rule shares the same mutable traversal state and visitor methods.
 
 **The Solution: Multi-Pass Micro-Rewriters**
 
-Instead of a monolithic visitor, we structure SEMA as a pipeline of small, composable, single-purpose :h[**Micro-Rewriters**].
+Instead of one giant visitor, we structure SEMA as a pipeline of small, composable, single-purpose :h[**Micro-Rewriters**].
 
-Each micro-rewriter implements an AST rewrite visitor that takes a `UnibasicProgram` (Source AST), :h[performs exactly one semantic normalization or enrichment, and produces a new `UnibasicProgram` with rewritten nodes]. The original AST is never mutated.
+Each micro-rewriter implements an AST rewrite visitor that takes a `UnibasicProgram` (Source AST), :h[applies one focused semantic rewrite, and produces a new `UnibasicProgram`]. The original AST is never modified in place.
 
 Here are a few concrete examples:
 
-* **`DimAccessRewriter`:** In UniBasic, dimensioned arrays are declared with `DIM SCORES(10)` and indexed as `SCORES(1)`. Syntactically, `SCORES(1)` looks identical to a function call. `DimAccessRewriter` inspects a `DimRegistry` (built in a preceding collection pass) and rewrites plain identifier reads into explicit `Expression.ArrayGet` nodes, and assignment targets into `Expression.ArraySet` nodes. After this pass, all dimensioned array lookups and writes are explicitly distinguished from normal variables and function calls.
-* **`CommonAccessRewriter`:** UniBasic programs share global memory across processes using `COMMON` blocks (`COMMON /GLOBAL/ TOTAL, COUNTER`). Syntactically, `TOTAL = 0` looks like a local variable assignment. `CommonAccessRewriter` matches identifiers against a `CommonRegistry` (also populated by a pre-pass) and rewrites variable reads to `Expression.CommonGet` and variable writes to `Statement.CommonSet`. Downstream stages now explicitly know that this variable access targets shared runtime memory rather than a local stack frame.
+* **`DimAccessRewriter`:** In UniBasic, dimensioned arrays are declared with `DIM SCORES(10)` and indexed as `SCORES(1)`. Syntactically, `SCORES(1)` looks identical to a function call. `DimAccessRewriter` inspects a `DimRegistry` (built in a preceding collection pass) and rewrites plain identifier reads into explicit `Expression.ArrayGet` nodes, and assignment targets into `Expression.ArraySet` nodes. After this pass, all dimensioned array lookups and writes are explicitly separated from normal variables and function calls.
+* **`CommonAccessRewriter`:** UniBasic programs share global memory across processes using `COMMON` blocks (`COMMON /GLOBAL/ TOTAL, COUNTER`). Syntactically, `TOTAL = 0` looks like a local variable assignment. `CommonAccessRewriter` matches identifiers against a `CommonRegistry` (also populated by a pre-pass) and rewrites variable reads to `Expression.CommonGet` and variable writes to `Statement.CommonSet`. Later stages know directly that this variable reads or writes shared memory instead of a local stack frame.
 * **`MatParameterDimDropRewriter`:** When a subroutine declares an array parameter in its signature (`SUBROUTINE PROCESS(MAT DATA)`), legacy code often defensively repeats `DIM DATA(10)` inside the subroutine body. In Java, re-dimensioning an incoming array would discard the passed-in array instance. `MatParameterDimDropRewriter` detects this pattern and safely drops the redundant local `DIM` node, ensuring the array reference passed into the subroutine is preserved.
 
 **Why Micro-Passes Win**
 
-1. **Extreme Testability:** Each micro-rewriter can be tested in isolation with 10-15 lines of unit tests verifying a single transformation rule (for example, verifying that `DimAccessRewriter` rewrites `SCORES(1)` without needing to configure common blocks or GOTO analyzers).
-2. **Composability and Separation of Concerns:** Passes can be reordered, inserted, or modified independently without unintended side effects on unrelated semantic checks.
+1. **Small, Isolated Tests:** Each micro-rewriter can be tested in isolation with 10-15 lines of unit tests verifying a single rewrite rule (for example, verifying that `DimAccessRewriter` rewrites `SCORES(1)` without needing to configure common blocks or GOTO analyzers).
+2. **Independent Passes:** Passes can be reordered, inserted, or edited on their own without breaking unrelated semantic checks.
 3. **Immutability and Isolation:** Because rewriters produce fresh AST nodes rather than mutating trees in-place, one pass cannot accidentally corrupt the state of another.
 
 ---
@@ -548,10 +548,10 @@ The cardinal rule of code generation:
 
 > :h[**If the emitter is making decisions, your architecture has failed.**]
 
-The emitter should be a **pure printer**. Its sole responsibility is to walk the Target AST and serialize nodes into formatted text, handling indentation, semicolons, and curly braces. Pillar 3 enforces this separation across two key practices:
+The emitter should be a **pure printer**. Its only job is to walk the Target AST and print formatted text: indentation, semicolons, and curly braces. Pillar 3 enforces this split with two rules:
 
-* [**3.1 The “Smart Emitter” Antipattern**](#31-the-smart-emitter-antipattern): Why embedding transpiler state, type resolution, or scoping decisions in code generators leads to fragile, unmaintainable output.
-* [**3.2 The Dumb Emitter Pattern & Layout Templates**](#32-the-dumb-emitter-pattern--layout-templates): Enforcing zero-decision, pure-printing AST walkers that delegate all text formatting to reusable layout templates.
+* [**3.1 The “Smart Emitter” Antipattern**](#31-the-smart-emitter-antipattern): Why keeping transpiler state, type checks, or scope decisions inside emitters makes code generation fragile.
+* [**3.2 The Dumb Emitter Pattern & Layout Templates**](#32-the-dumb-emitter-pattern--layout-templates): Using zero-decision AST printers that delegate formatting to reusable layout templates.
 
 ### 3.1 The "Smart Emitter" Antipattern
 
@@ -572,16 +572,16 @@ public void emitAssignment(AssignmentNode node, StringBuilder sb) {
 }
 ```
 
-Allowing the emitter to make semantic decisions introduces fundamental architectural problems:
+Letting the emitter make semantic decisions creates four problems:
 
-1. **Single Responsibility Principle Broken:** An emitter has one job: serialize AST nodes into formatted text. When an emitter also resolves variable scoping, promotes fields, or tracks declarations, it conflates presentation with semantic analysis.
-2. **Target AST Changes Ripple into Emitters:** If target AST definitions evolve, smart emitters must be rewritten because their embedded semantic logic is tangled with formatting. A dumb emitter is merely a transparent string printer for its corresponding node.
-3. **Scattered Core Business Logic:** Translation rules and language semantics become fragmented across arbitrary printer classes and string concatenations instead of living in dedicated, inspectable AST passes.
-4. **Untestable in Isolation:** You cannot unit test code formatting without setting up or mocking the entire transpiler state (symbol scopes, declared variable registries, and enclosing blocks).
+1. **Mixed Responsibilities:** An emitter has one job: print AST nodes into formatted text. When it also resolves variable scoping, promotes fields, or tracks declarations, formatting gets tangled with semantic analysis.
+2. **Target AST Changes Break Emitters:** When Target AST definitions change, smart emitters have to be rewritten because their semantic logic is mixed with formatting. A dumb emitter only prints the node it is given.
+3. **Scattered Translation Rules:** Language rules get split across printer classes and string builders instead of living in clear AST passes.
+4. **Hard to Unit Test:** You cannot unit test formatting without setting up or mocking the transpiler state (symbol scopes, declared variable registries, and enclosing blocks).
 
 ### 3.2 The Dumb Emitter Pattern & Layout Templates
 
-In our transpiler, all semantic decisions: scoping, field promotions, parentheses wrapping, type conversions, and import collections, are fully resolved and encoded as explicit AST nodes *before* the emitter runs.
+In our transpiler, all semantic decisions (scoping, field promotions, parentheses wrapping, type conversions, and imports) are already resolved and written into Target AST nodes *before* the emitter runs.
 
 Notice how simple and dumb the corresponding emitters become:
 
@@ -621,10 +621,10 @@ public final class AssignmentEmitter extends Emitter {
 <div class="not-prose my-6 rounded-xl border border-amber-200/80 bg-amber-50/40 p-5 font-sans space-y-3">
   <div class="text-sm font-bold text-zinc-900">Separating Emitters from Layout Templates</div>
   <p class="text-[14.5px] text-zinc-700 leading-relaxed m-0">
-    Emitters do not perform string manipulation or concatenate delimiters directly. Instead, they delegate formatting to <strong>Layout Templates</strong> (such as <code>FixedLayoutTemplate</code>). This separation provides three core architectural advantages:
+    Emitters do not build strings or append delimiters directly. Instead, they pass formatting to <strong>Layout Templates</strong> (such as <code>FixedLayoutTemplate</code>). This split gives three architectural benefits:
   </p>
   <ul class="list-disc pl-5 text-[14.5px] text-zinc-700 space-y-2 m-0">
-    <li><strong>1. Composition of Layouts over String Buffers:</strong> Rather than appending to a mutable <code>StringBuilder</code>, emitters build composable <code>Template</code> trees (<code>FixedLayoutTemplate.group(inner)</code>, <code>logicalNot(operand)</code>, <code>CommaSeparatedTemplate</code>) where indentation depth propagates on demand via <code>child.render(depth + 1)</code>.</li>
+    <li><strong>1. Composable Layouts Over String Buffers:</strong> Rather than appending to a mutable <code>StringBuilder</code>, emitters build composable <code>Template</code> trees (<code>FixedLayoutTemplate.group(inner)</code>, <code>logicalNot(operand)</code>, <code>CommaSeparatedTemplate</code>) where indentation depth passes down on demand via <code>child.render(depth + 1)</code>.</li>
     <li><strong>2. Clean Statement Termination via <code>needsStatementTerminator</code>:</strong> Simple Java statements require a trailing semicolon while braced compound blocks do not. Returning a <code>Template</code> lets the base <code>Emitter</code> apply <code>template.addStatementTerminator()</code> consistently from one place.</li>
     <li><strong>3. Independent Testability:</strong> Layout templates can be unit tested using dummy text without Target AST nodes, and emitters can be tested purely for AST delegation without brittle whitespace assertions.</li>
   </ul>
@@ -638,25 +638,25 @@ If a variable needs to be emitted as `this.total = ...`, upstream passes rewrite
 
 ## Pillar 4: Decoupled Runtime & Observability
 
-Transpiling 14,000 files requires uncompromising safety and diagnostic visibility. Pillar 4 establishes runtime reliability and developer ergonomics through two critical mechanisms:
+Transpiling 14,000 files takes strict safety checks and fast failure diagnostics. Pillar 4 covers runtime reliability and debugging through two mechanisms:
 
 * [**4.1 Decoupled Runtime & Contract-First Verification**](#41-decoupled-runtime--contract-first-verification): Preventing runtime contract drift across Gradle modules using candidate modeling and reflection-based verification.
-* [**4.2 Parser Tracing: Visibility Over Guesswork**](#42-parser-tracing-visibility-over-guesswork): Providing instant diagnostic visibility into syntax failures using hierarchical span tracking.
+* [**4.2 Parser Tracing: Visibility Over Guesswork**](#42-parser-tracing-visibility-over-guesswork): Finding syntax failures quickly using hierarchical span tracking.
 
 ### 4.1 Decoupled Runtime & Contract-First Verification
 
-:h[A transpiler should not attempt to transform every legacy construct directly into raw target-language primitives.]
+:h[A transpiler should not try to convert every legacy construct directly into raw target-language primitives.]
 
-In UniBasic, an assignment like `REC<1, 2> = "ACTIVE"` modifies the second value of the first field in a dynamic multi-value string. If the transpiler attempted to inline the string parsing, delimiter scanning, index bound checks, and character allocations directly into the emitted Java method, the output would be completely unreadable and bloated.
+In UniBasic, an assignment like `REC<1, 2> = "ACTIVE"` modifies the second value of the first field in a dynamic multi-value string. If the transpiler inlined all the string splitting, delimiter scanning, bounds checks, and allocations directly into every emitted Java method, the output would be bloated and unreadable.
 
 Instead, the transpiler emits calls to a dedicated **Runtime Library** (`com.unibasic.runtime`). The runtime acts as the target language's standard library, providing:
-* **`UnibasicValue`:** The universal reference cell supporting string/number duality and pass-by-reference mutation.
+* **`UnibasicValue`:** The universal reference cell supporting string/number duality and pass-by-reference updates.
 * **Dynamic Multi-Value Helpers:** Delimiter extraction and mutation routines (`extractField`, `replaceField`).
 * **Session State Management:** Coordinated state handling for inter-program `COMMON` memory blocks.
 
 **Contract Drift: The Distributed Library Danger**
 
-A critical architectural danger when maintaining a separate runtime library is **contract drift**: the transpiler emits calls to a runtime method expecting four arguments, but someone refactors the runtime method to accept five arguments. In an ad-hoc system, this failure is only discovered when compiling the emitted output.
+A major risk with a separate runtime library is **contract drift**: the transpiler emits calls to a runtime method expecting four arguments, while someone changes the runtime method to take five arguments. Without checks, this mismatch is only caught when compiling the emitted Java.
 
 To prevent drift, our build enforces an explicit :h[**Contract-First Verification** mechanism across three dedicated Gradle modules]:
 
@@ -723,16 +723,16 @@ public record SubstringAccessCandidate(SubstringAccess substringAccess) implemen
 
 ### 4.2 Parser Tracing: Visibility Over Guesswork
 
-When transpiling over 14,000 files spanning millions of lines of legacy code, treating the parser as a black box is a recipe for failure. When parsing fails hundreds of lines into a complex legacy program with deeply nested conditional blocks, loops, and labels, a standard Java exception stack trace is practically useless. It tells you the exact token where the cursor gave up, but provides zero context on how the parser navigated into that state or what grammar rule it was attempting to match.
+When parsing 14,000 files spanning millions of lines of legacy code, treating the parser as a black box slows everything down. If parsing fails hundreds of lines into nested conditional blocks, loops, and labels, a normal Java stack trace does not help much. It shows the exact token where the cursor stopped, not how the parser got there or which grammar rule it was trying to match.
 
-To diagnose parser gaps instantly, the transpiler includes a built-in parser tracing subsystem (`ParserTrace`):
+To debug parser failures quickly, the transpiler includes a built-in trace tool (`ParserTrace`):
 
-* **What is a Span?** A span records the execution of a statement parser: the parser runtime class (such as `IfParser` or `AssignmentParser`), its nesting depth in the grammar hierarchy, the token where parsing began, and the token where it concluded.
-* **What is a Trace?** A trace is the ordered, hierarchical timeline of active and completed spans captured across a single source file.
-* **Statement-Only Instrumentation:** Tracing instruments statement parsers only (via `openSpan` and `closeSpan` in `StatementParserRegistry`). Expression parsing is intentionally left uninstrumented, preserving Pratt parsing speed without adding allocation overhead across millions of math and identifier tokens.
+* **What is a Span?** A span records one run of a statement parser: the parser class (such as `IfParser` or `AssignmentParser`), its nesting depth, the start token, and the end token.
+* **What is a Trace?** A trace is the ordered, hierarchical timeline of active and finished spans for one source file.
+* **Statement-Only Instrumentation:** Tracing instruments statement parsers only (via `openSpan` and `closeSpan` in `StatementParserRegistry`). Expression parsing is left untraced, keeping Pratt parsing fast without extra allocations across millions of math and identifier tokens.
 * **Sealed on Failure:** When a `ParseException` occurs, all currently open spans are sealed (`sealOnFailure`) and attached directly to the exception.
 
-When executed with the `--trace` flag, the transpiler CLI formats this into a visual hierarchical trace report, providing an indented breakdown of the active parse path directly to the point of failure:
+When run with the `--trace` flag, the transpiler CLI prints an indented breakdown of the active parse path down to the point of failure:
 
 ```text
   SubroutineParser                     SUBROUTINE → PRINT  (line 1 → 7)
@@ -744,18 +744,18 @@ When executed with the `--trace` flag, the transpiler CLI formats this into a vi
 
 Instead of stepping through thousands of tokens in an interactive debugger, :h[an engineer can diagnose the failure in seconds simply by reading the trace bottom-up].
 
-By inspecting the trace from the bottom up, you immediately identify the innermost statement parser active at the moment of failure. Looking at the starting and concluding tokens consumed by each parser reveals the exact token boundary: you can see precisely how far the cursor advanced, whether a child parser over-consumed a delimiter, or which enclosing construct failed to match its closing boundary.
+Reading from the bottom up immediately shows the innermost statement parser running when parsing failed. Comparing the start and end tokens of each span shows how far the cursor advanced, whether a child parser ate a delimiter, or which enclosing block missed its closing keyword.
 
 ---
 
 ## Pillar 5: Engineering Hygiene as an Architectural Requirement
 
-In standard application development, teams often tolerate small compromises: a few missed edge-case tests, a cryptic variable abbreviation, or non-deterministic hash iteration.
+In regular application code, teams often live with small compromises: a few missed edge-case tests, a short variable abbreviation, or non-deterministic hash iteration.
 
-In transpiler engineering, :h[**code hygiene is an architectural requirement**]. When your code operates on thousands of abstract syntax trees, ambiguity in naming or testing creates exponential cognitive drag. Pillar 5 enforces this discipline through three strict rules:
+In transpiler engineering, :h[**code hygiene is an architectural requirement**]. When your code walks and rewrites thousands of syntax trees, unclear names or weak tests slow every change down. Pillar 5 enforces this discipline through three rules:
 
 * [**5.1 One-to-One Test Parity & Single-Assertion Discipline**](#51-one-to-one-test-parity--single-assertion-discipline): Mirroring every production class with an isolated test class where each test asserts exactly one behavior.
-* [**5.2 The Zero-Abbreviations Rule**](#52-the-zero-abbreviations-rule): Eliminating cryptic abbreviations (`ctx`, `buf`, `stmt`) in favor of expressive, searchable names.
+* [**5.2 The Zero-Abbreviations Rule**](#52-the-zero-abbreviations-rule): Replacing short abbreviations (`ctx`, `buf`, `stmt`) with full, searchable names.
 * [**5.3 Deterministic, Reproducible Emission**](#53-deterministic-reproducible-emission): Enforcing alphabetical sorting of fields, methods, and imports to guarantee byte-identical code generation.
 
 ### 5.1 One-to-One Test Parity & Single-Assertion Discipline
@@ -787,13 +787,13 @@ You will not find variables named `ctx`, `buf`, `stmt`, `pos`, or `idx` in our c
 * `currentPosition`
 * `parameterIndex`
 
-Transpilers already possess deep conceptual density (spans, parselets, AST visitors, precedence levels). Using clear, descriptive names eliminates guesswork.
+Transpilers already have plenty of dense concepts (spans, parselets, AST visitors, precedence levels). Clear, full names remove guesswork.
 
 ### 5.3 Deterministic, Reproducible Emission
 
 :h[If you run the transpiler over 14,000 files today, and run it again tomorrow with no source changes, the output must be **byte-identical**.]
 
-If your transpiler iterates over standard Java `HashSet`s or `HashMap`s when collecting fields or methods, the emission order will vary between runs. Across a codebase of 14,000 files, non-deterministic order produces millions of lines of phantom differences in version control.
+If your transpiler iterates over standard Java `HashSet`s or `HashMap`s when collecting fields or methods, output order can shift between runs. Across 14,000 files, non-deterministic order creates millions of lines of fake differences in version control.
 
 We enforce strict deterministic ordering everywhere:
 * **Instance Fields:** Sorted alphabetically across generated classes.
@@ -804,12 +804,12 @@ We enforce strict deterministic ordering everywhere:
 
 ## Summary
 
-Building an industrial-grade transpiler is fundamentally an exercise in drawing clean boundaries across five core architectural pillars:
+Building an industrial-grade transpiler comes down to drawing clean boundaries across five core pillars:
 
-1. [**Pillar 1: Two-Tier ASTs & Modular Syntax Analysis**](#pillar-1-two-tier-asts--modular-syntax-analysis): Maintain two strictly decoupled AST hierarchies joined by a dedicated transformer layer, paired with recursive statement registries and Pratt parselets for 10+ precedence levels.
-2. [**Pillar 2: Semantic Analysis via Micro-Rewriters**](#pillar-2-semantic-analysis-via-micro-rewriters): Never mix parsing with semantic meaning; isolate syntactic validation so files parse in parallel, and resolve language semantics through composable micro-rewriters over immutable trees.
+1. [**Pillar 1: Two-Tier ASTs & Modular Syntax Analysis**](#pillar-1-two-tier-asts--modular-syntax-analysis): Keep two separate AST hierarchies joined by a dedicated transformer layer, paired with recursive statement registries and Pratt parselets for 10+ precedence levels.
+2. [**Pillar 2: Semantic Analysis via Micro-Rewriters**](#pillar-2-semantic-analysis-via-micro-rewriters): Never mix parsing with meaning; isolate syntax parsing so files parse in parallel, and resolve language rules through small micro-rewriters over immutable trees.
 3. [**Pillar 3: Zero-Decision Code Generation**](#pillar-3-zero-decision-code-generation): Enforce pure string printers that delegate formatting to layout templates, keeping emitters dumb and free of transpiler state.
-4. [**Pillar 4: Decoupled Runtime & Observability**](#pillar-4-decoupled-runtime--observability): Prevent contract drift through reflective verification across Gradle modules, and illuminate parser failures instantly with span-based tracing.
+4. [**Pillar 4: Decoupled Runtime & Observability**](#pillar-4-decoupled-runtime--observability): Prevent contract drift through reflective verification across Gradle modules, and diagnose parser failures quickly with span-based tracing.
 5. [**Pillar 5: Engineering Hygiene as an Architectural Requirement**](#pillar-5-engineering-hygiene-as-an-architectural-requirement): Enforce deterministic output, zero abbreviations, and one-to-one test parity across the entire transpiler codebase.
 
-In the next installment of this series, we will examine the runtime layer: [**Inside a Transpiler (Part 5): The Target Runtime for Transpiled Code**](/en/blog/inside_a_transpiler_target_runtime/): why generated code requires a dedicated target runtime to emulate legacy dynamic semantics, and how candidate abstractions enable contract-first stub generation.
+In the next installment of this series, we will examine the runtime layer: [**Inside a Transpiler (Part 5): The Target Runtime for Transpiled Code**](/en/blog/inside_a_transpiler_target_runtime/): why generated code needs a dedicated target runtime to match legacy dynamic behavior, and how runtime candidates drive contract-first stub generation.

@@ -12,13 +12,13 @@ caption: "Inside a Transpiler (Part 6): Observability in Transpilers: Parser Tra
 
 When transpiling over 14,000 legacy files spanning millions of lines of code, parser failures are not edge cases; they are your daily reality.
 
-With legacy proprietary languages like UniBasic, :h[**no formal grammar specification exists**]. There is no official language specification: only vendor manuals, and historical code written across different teams over thirty years. Furthermore, after inlining include files during Source Discovery, individual programs frequently swell beyond 4,000 lines.
+With proprietary languages like UniBasic, :h[**no formal grammar specification exists**]. There is no official grammar: only vendor manuals and thirty years of code written across different teams. After inlining include files during Source Discovery, single programs often grow past 4,000 lines.
 
-When the parser crashes at line 3,240, a standard Java exception stack trace is useless. It tells you the exact token where the cursor gave up, but provides zero insight into which parent parser got lost, which delimiter was swallowed, or how the parser navigated into that broken state.
+When the parser crashes at line 3,240, a standard Java stack trace is no help. It shows the token where the cursor stopped, but tells you nothing about which parent parser got lost, which delimiter was swallowed, or how the parser got into that state.
 
-Stepping through thousands of tokens in an interactive debugger quickly paralyzes engineering velocity. To make progress, we needed complete diagnostic visibility inside the parser.
+Stepping through thousands of tokens in a debugger brings progress to a halt. To move fast, we needed clear diagnostic visibility inside the parser.
 
-In this article, we explore how we brought observability into transpiler engineering: treating parser executions as hierarchical spans, sealing in-flight spans on failure, and generating diagnostic reports that pinpoint parser bugs in seconds.
+In this article, we cover how we added observability to our parser: recording parser runs as nested spans, sealing active spans on failure, and printing trace reports that pinpoint grammar bugs in seconds.
 
 <div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600 leading-relaxed">
   <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 6 of 7):</strong> After walking through the 7-stage pipeline in <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Architecture</a>, modular parser registries in <a href="/en/blog/inside_a_transpiler_foundations/" class="underline text-zinc-800 hover:text-black">Part 4: Foundations</a>, and the target runtime layer in <a href="/en/blog/inside_a_transpiler_target_runtime/" class="underline text-zinc-800 hover:text-black">Part 5</a>, this installment shows how span-based parser tracing turns front-end grammar failures into seconds-long diagnosis (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
@@ -28,11 +28,11 @@ In this article, we explore how we brought observability into transpiler enginee
 
 ## Source Discovery: Inlining Include Files into 4,000-Line Monoliths
 
-In legacy business systems, modularity was achieved through include files (via `INCLUDE` or `$INCLUDE` statements). These include files define global variables, common memory blocks, system constants, and macro-like subroutine fragments.
+In UniBasic systems, code reuse came from include files (`INCLUDE` or `$INCLUDE` statements) that hold global variables, `COMMON` memory blocks, constants, and shared code snippets.
 
-Because UniBasic lacks a native module system or namespace isolation, a source file cannot be parsed in isolation until all of its include files are resolved. 
+Because UniBasic has no native module system or namespace isolation, a file cannot be parsed on its own until all of its include files are resolved.
 
-In our transpiler architecture, this resolution is performed upfront during the **Source Discovery** phase. Source discovery recursively resolves every include directive and copies the full contents of the referenced include files directly into the program source.
+Our transpiler handles this upfront during **Source Discovery**, recursively resolving each include directive and pasting the referenced file contents directly into the program source.
 
 <div class="not-prose my-8 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950 font-sans">
 <div class="border-b border-zinc-200 bg-zinc-50 px-4 py-2.5 text-xs font-semibold text-zinc-600 dark:border-zinc-850 dark:bg-zinc-900 dark:text-zinc-400">
@@ -88,15 +88,15 @@ TOTAL = PRICE * TAX
 </div>
 </div>
 
-A business program that started as a modest 200-line routine routinely expands into a **3,000 to 4,000+ line monolith** of dense, contiguous code before the parser ever reads its first token.
+A 200-line program routinely expands into a **3,000 to 4,000+ line file** before the parser reads its first token.
 
 ---
 
 ## Why Standard Stack Traces Fail You
 
-When a recursive descent parser fails 3,200 lines into an inlined file, a standard Java exception stack trace is virtually useless.
+When a recursive descent parser fails 3,200 lines into an inlined file, a standard Java exception stack trace is almost useless.
 
-The stack trace tells you that `ParseException` was thrown at line 3,240 on token `PRINT`:
+The stack trace shows that `ParseException` was thrown at line 3,240 on token `PRINT`:
 
 ```text
 com.unibasictojava.transpiler.source.parser.exception.ParseException: 
@@ -106,12 +106,12 @@ com.unibasictojava.transpiler.source.parser.exception.ParseException:
     at ProgramParser.parse(ProgramParser.java:19)
 ```
 
-The stack trace tells you where the cursor gave up, but it reveals zero information about *why* the parser was in that state, or *which* grammar construct caused the misalignment.
+The stack trace shows where the cursor stopped, but gives zero clue *why* the parser was there or *which* construct went wrong.
 
-In a recursive descent parser, syntax failures rarely happen at the site of the actual defect. Instead, they occur because an upstream parser somewhere in the recursive call hierarchy either **over-consumed** or **under-consumed** tokens:
+In a recursive descent parser, syntax errors rarely happen at the actual bug. Usually, an earlier parser in the call chain either **over-consumed** or **under-consumed** tokens:
 
-* **Over-Consumption:** A parser consumes too many tokens, inadvertently swallowing a delimiter, a keyword, or a trailing token that belonged to an enclosing block.
-* **Under-Consumption:** A parser exits too early, leaving trailing tokens unconsumed on the input stream so that the subsequent parser starts at the wrong cursor position.
+* **Over-Consumption:** A parser consumes too many tokens, swallowing a delimiter, keyword, or trailing token that belonged to an enclosing block.
+* **Under-Consumption:** A parser exits too early, leaving extra tokens behind so the next parser starts at the wrong position.
 
 ### A Concrete Example: The Missing Loop Terminator
 
@@ -125,7 +125,7 @@ Consider this minimal legacy program:
 5  RETURN
 ```
 
-In UniBasic, loops begin with the `LOOP` keyword and must conclude with `REPEAT`. The `END` keyword is reserved for terminating conditional blocks (`IF`), multi-branch statements (`BEGIN CASE`), or subroutines.
+In UniBasic, loops begin with `LOOP` and must end with `REPEAT`. The `END` keyword closes conditional blocks (`IF`), `BEGIN CASE` blocks, or subroutines.
 
 On line 4, the developer mistakenly wrote `END` instead of `REPEAT`.
 
@@ -189,30 +189,30 @@ Now, trace how this dispatch plays out across the five lines:
 </div>
 </div>
 
-* **The Misdirection at Line 4:** Because `END` does not close a loop (`REPEAT` does), `LoopParser` assumed the loop body was continuing and delegated back to `StatementParser`. Because `END` is a closing terminator rather than a statement-starting keyword, the registry returned empty. `StatementParser` fell back to `AssignmentParser`, treating `END` as the target of an assignment (`END = ...`).
-* **The Failure at Line 5:** `AssignmentParser` proceeded, expecting an assignment operator (`=`). Instead, the cursor met `RETURN` on line 5. Because there was no `=` operator, `AssignmentParser` failed and threw a `ParseException` at `RETURN`.
+* **Wrong Turn at Line 4:** Because `END` does not close a loop (`REPEAT` does), `LoopParser` assumed the loop body was still going and passed control back to `StatementParser`. Since `END` is a closing keyword rather than a statement-starting keyword, the registry missed and `StatementParser` fell back to `AssignmentParser`, treating `END` as the variable name in an assignment (`END = ...`).
+* **The Failure at Line 5:** `AssignmentParser` expected an `=` operator. Instead, it hit `RETURN` on line 5, failed, and threw a `ParseException` at `RETURN`.
 
-When you run this through a standard transpiler without observability, the error output says:
+Without tracing, the transpiler reports:
 
 ```text
 ParseException: Unexpected token 'RETURN' at line 5
 ```
 
-If an engineer relies on this error message, they look at line 5: `RETURN` is completely valid UniBasic syntax! The stack trace points to line 5, but the real defect was on line 4 (`END` instead of `REPEAT`). 
+Looking at line 5 does not help: `RETURN` is valid UniBasic syntax. The stack trace points to line 5, while the real bug was on line 4 (`END` instead of `REPEAT`).
 
 `LoopParser` never closed: it invoked `AssignmentParser` on line 4, which failed at `RETURN` on line 5 because no assignment operator (`=`) followed.
 
-In a 4,000-line inlined file with deeply nested loops and conditionals, diagnosing this failure mode with step debugging is an exercise in frustration.
+In a 4,000-line inlined file with nested loops and conditionals, finding this bug with a step debugger is slow and frustrating.
 
 ---
 
 ## How the Idea Originated: From Token Bounds to Observability Spans
 
-To solve this diagnostic blind spot, we began with a simple observation: :h[**every parser execution begins on a specific token and ends on a specific token**].
+To fix this blind spot, we started with a simple fact: :h[**every parser execution begins on a specific token and ends on a specific token**].
 
-We needed an abstraction to capture this starting token and ending token for each parser that ran.
+We needed a way to record that start token and end token for each parser that ran.
 
-However, statements are not flat; they are inherently **hierarchical**. A compound construct like an `IF` statement contains multiple nested statements within its body:
+Statements are not flat; they are **nested**. A compound statement like `IF` contains nested statements inside its body:
 
 ```basic
 1  IF P > Q THEN
@@ -227,14 +227,12 @@ In this snippet:
   * `AssignmentParser` for `X = 10` (starting at `[line 2, X]` and concluding at `[line 3, Y]`).
   * `AssignmentParser` for `Y = 20` (starting at `[line 3, Y]` and concluding at `[line 4, END]`).
 
-This parent-child relationship closely mirrors **Observability Tracing** in distributed systems.
+This parent-child tree works just like **distributed tracing** (such as OpenTelemetry). When a request travels across services, each unit of work is a **span** with a start time, an end time, and a parent span, and the tree of spans forms a **trace**.
 
-In distributed tracing (such as OpenTelemetry), when an end-to-end request traverses multiple microservices, each discrete unit of work is modeled as a **span** with a start time, an end time, and a parent span. The entire tree of spans forms a **trace**.
-
-In a transpiler frontend, the execution model is identical:
-* The transaction duration is measured not in clock milliseconds, but in **token cursor advancement**.
-* An individual statement parser execution is a **Span**: it captures the parser runtime class, its nesting depth, its start token, and its end token.
-* The ordered collection of spans across a program unit forms a **Trace**.
+In our parser, the model is the same:
+* Span length is measured not in milliseconds, but in **token cursor movement**.
+* Each statement parser call is a **Span**: it records the parser class, nesting depth, start token, and end token.
+* The ordered list of spans for a program forms a **Trace**.
 
 Here is how that hierarchical relationship looks visually across nested statement parsers:
 
@@ -307,16 +305,16 @@ public final class CollectingParserTrace implements ParserTrace {
 }
 ```
 
-The lifecycle of each span operates as follows:
+Each span follows a simple lifecycle:
 
-1. **`openSpan`:** When a statement parser begins, `openSpan` pushes a new `ParserSpan` onto the `openSpans` stack and increments `currentDepth`.
-2. **`closeSpan`:** When the parser successfully completes, `closeSpan` pops the span from the stack, decrements `currentDepth`, records the cursor's current token as `endToken`, and appends the completed entry to the trace history.
+1. **`openSpan`:** When a statement parser begins, `openSpan` pushes a new `ParserSpan` onto `openSpans` and increments `currentDepth`.
+2. **`closeSpan`:** When the parser succeeds, `closeSpan` pops the span, decrements `currentDepth`, records the current token as `endToken`, and adds the entry to the trace list.
 
 ### The Problem of In-Flight Spans on Failure
 
-What happens when an unexpected token causes a `ParseException` deep inside a nested grammar construct?
+What happens when an unexpected token throws a `ParseException` deep inside nested blocks?
 
-In standard Java, an exception immediately unwinds the call stack. If four statement parsers were actively running (`SubroutineParser` → `LoopParser` → `IfParser` → `AssignmentParser`), normal control flow is aborted. None of their `closeSpan` methods ever execute. Without intervention, their diagnostic context would simply vanish into thin air.
+In Java, an exception unwinds the call stack right away. If four statement parsers were open (`SubroutineParser` → `LoopParser` → `IfParser` → `AssignmentParser`), none of their `closeSpan` calls execute, and their trace context would be lost.
 
 To prevent this, `ParserTrace` introduces :h[**`sealOnFailure`**]:
 
@@ -341,9 +339,9 @@ The entire trace is then attached directly to the `ParseException` object, ensur
 
 ---
 
-## The Architectural Beauty of `StatementParserRegistry`
+## Why `StatementParserRegistry` Makes This Clean
 
-Tracing is a classic **cross-cutting concern**. If individual statement parsers had to manually open and close spans, parser code would quickly degrade into an unmaintainable tangle of boilerplate:
+Tracing cuts across every parser. If each statement parser had to open and close spans by hand, the parser code would fill up with repetitive boilerplate:
 
 ```java
 // ANTIPATTERN: Polluting parsers with cross-cutting tracing concerns
@@ -362,9 +360,9 @@ public class IfParser {
 }
 ```
 
-Multiplying this across 60+ statement parsers would pollute grammar rules with repetitive ceremony, invite missed `closeSpan` bugs, and tightly couple every parser class to the tracing subsystem.
+Repeating that across 60+ statement parsers would clutter grammar rules, risk missed `closeSpan` calls, and tie every parser class to the tracing subsystem.
 
-Instead, we leveraged the **modular statement registry** introduced in [Pillar 1](/en/blog/inside_a_transpiler_foundations/#12-composable-statement-dispatch-parsers--transformers).
+Instead, we built tracing right into the **modular statement registry** introduced in [Pillar 1](/en/blog/inside_a_transpiler_foundations/#12-composable-statement-dispatch-parsers--transformers).
 
 In `StatementParserRegistry`, all statement parsers are registered in a single central map:
 
@@ -407,11 +405,11 @@ private Statement runWithTrace(Class<?> parserClass, Supplier<Statement> parser)
 }
 ```
 
-### Why This Design is a Massive Architectural Win
+### Why This Design Works Well
 
-1. **Zero Tracing Code in Parsers:** Individual statement parsers (`IfParser`, `ForParser`, `LoopParser`) are 100% pure. They take a cursor, execute grammar rules, and return an AST node. They know nothing about `ParserTrace`, `ParserSpan`, or telemetry.
-2. **Strictly Additive Extensions:** When adding a new statement parser to the transpiler, the author simply writes the parser class and registers it in `StatementParserRegistry`. Tracing is automatically inherited with zero extra code.
-3. **Zero-Allocation Production Mode:** In production, tracing overhead can be eliminated entirely via polymorphism. By substituting `NoOperationParserTrace` (where `openSpan` and `closeSpan` are no-ops), the transpiler executes without allocating span objects or tracking token positions. During development or when the command-line interface runs with `--trace`, `CollectingParserTrace` is plugged in.
+1. **Zero Tracing Code in Parsers:** Statement parsers (`IfParser`, `ForParser`, `LoopParser`) stay 100% pure. They read from a cursor, apply grammar rules, and return an AST node without knowing anything about `ParserTrace`, `ParserSpan`, or telemetry.
+2. **Automatic Tracing for New Parsers:** To add a new statement parser, you write the parser class and register it in `StatementParserRegistry`. Tracing comes along automatically with zero extra code.
+3. **Zero-Allocation Production Mode:** In production, swapping in `NoOperationParserTrace` (where `openSpan` and `closeSpan` are no-ops) removes tracing overhead completely without allocating span objects. During development or when running the CLI with `--trace`, `CollectingParserTrace` is plugged in.
 
 ---
 
@@ -453,8 +451,8 @@ By inspecting the starting and concluding tokens of the bottom-most spans, you i
 
 ## Summary
 
-When modernizing thousands of undocumented legacy files, treating the transpiler front-end as a black box is a recipe for stalled projects. 
+When modernizing thousands of undocumented legacy files, treating the parser as a black box stalls progress.
 
-By treating parser executions as observability spans and decoupling tracing into `StatementParserRegistry`, we transformed parser debugging from guesswork into a deterministic science.
+By modeling parser runs as spans and keeping tracing inside `StatementParserRegistry`, we turned parser debugging from guesswork into a quick, repeatable check.
 
-In the final installment of this series, we will examine: **[Inside a Transpiler (Part 7): Transpiling at Enterprise Scale](/en/blog/inside_a_transpiler_enterprise_scale/)**, exploring real-world validation against 14,000+ programs, gap tracking, and practical takeaways from modernizing enterprise systems.
+Next in the series: **[Inside a Transpiler (Part 7): Transpiling at Enterprise Scale](/en/blog/inside_a_transpiler_enterprise_scale/)**, covering real-world issues across 14,000+ programs, how we solved them, and lessons from enterprise modernization.

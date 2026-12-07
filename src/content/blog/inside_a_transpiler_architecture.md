@@ -1,7 +1,7 @@
 ---
 author: "Sarthak Makhija"
 title: "Inside a Transpiler (Part 1): Transpiler Architecture"
-description: "A tour of the 7-stage transpilation pipeline that converts 14,000+ files of legacy UniBasic into structured, compilable Java 17."
+description: "A walkthrough of the 7-stage transpilation pipeline that converts 14,000+ files of legacy UniBasic into structured, compilable Java 17."
 pubDate: 2026-11-23
 weight: 1
 tags: ["Compilers", "Transpiler", "Architecture", "Parser", "AST", "Java"]
@@ -9,9 +9,9 @@ draft: false
 caption: "Inside a Transpiler (Part 1): Transpiler Architecture"
 ---
 
-In the [introduction to this series](/en/blog/inside_a_transpiler_introduction/), we introduced our modernization challenge: migrating an enterprise mission-critical codebase spanning **more than 14,000 legacy UniBasic programs** to **Java 17**.
+In the [introduction to this series](/en/blog/inside_a_transpiler_introduction/), we outlined our goal: migrating a business-critical codebase of **more than 14,000 legacy UniBasic programs** to **Java 17**.
 
-When developers first approach legacy modernization, it is tempting to view a transpiler as an elaborate text-substitution engine. You might imagine reading a line of source code, matching keywords with regex or basic string patterns, and writing out equivalent Java syntax:
+When developers first look at legacy modernization, it is tempting to think of a transpiler as a fancy text-substitution script. You might picture reading a line of source code, matching keywords with regex or string patterns, and writing out matching Java syntax:
 
 ```basic
 PRINT "CUSTOMER NAME: " : NAME
@@ -21,33 +21,33 @@ translates in a naive prototype to:
 // Naive syntax-only guess (ignores UniBasic value semantics and shared state)
 System.out.println("CUSTOMER NAME: " + name);
 ```
-whereas preserving actual UniBasic runtime behavior produces something quite different:
+Preserving actual UniBasic runtime behavior produces something very different:
 ```java
 // Actual transpiled output
 UnibasicTerminalRuntime.println(UnibasicValue.from("CUSTOMER NAME: ").concat(this.name));
 ```
 
-In an industrial codebase, the text-substitution illusion vanishes within the first five minutes. 
+In a real production codebase, the text-substitution idea falls apart within the first five minutes. 
 
-UniBasic programs do not look like clean, linear scripts. They are procedural programs filled with pass-by-reference subroutine calls, untyped variables that fluidly coerce between numbers and strings, multi-value dynamic arrays (`@AM`, `@VM`), global shared memory segments (`COMMON` blocks), and arbitrary jumps (`GOTO`, `GOSUB`, `ON GOTO`). 
+UniBasic programs do not look like clean, linear scripts. They are procedural programs filled with pass-by-reference subroutine calls, untyped variables that switch freely between numbers and strings, multi-value dynamic arrays (`@AM`, `@VM`), global shared memory (`COMMON` blocks), and unstructured jumps (`GOTO`, `GOSUB`, `ON GOTO`). 
 
-Trying to convert these constructs directly from source text to Java strings in a single leap leads to unmaintainable complexity. The moment you encounter an unstructured jump into the middle of a loop, or a variable mutated inside an external subroutine that must become a class-level instance field in Java, a naive script completely breaks down.
+Trying to convert these constructs directly from source text to Java strings in one step gets out of hand fast. As soon as you hit a jump into the middle of a loop, or a variable modified inside an external subroutine that needs to become a class field in Java, a simple script breaks down.
 
-To reliably migrate thousands of legacy files, :h[**a production-grade transpiler must be architected as a staged pipeline of isolated transformations**]. Each stage has a strict, well-defined contract, operates on explicit data structures, and advances the code one step closer from legacy semantics toward clean, idiomatic Java.
+To migrate thousands of legacy files reliably, :h[**a production transpiler needs a staged pipeline of isolated transformations**]. Each stage has a clear contract, works on explicit data structures, and moves the code one step closer from legacy behavior to clean, idiomatic Java.
 
 ---
 
 ## The 7-Stage Transpilation Pipeline
 
-Our transpiler processes legacy source code through a sequential **7-stage pipeline**. Each stage accepts an immutable artifact from the preceding stage, enforces a set of transformations or semantic enrichments, and produces a well-typed output for the next stage.
+Our transpiler processes legacy source code through a **7-stage pipeline**. Each stage takes an immutable input from the previous stage, runs a focused set of transformations or checks, and produces a strongly typed output for the next stage.
 
 <div class="my-8 overflow-hidden rounded-2xl border border-zinc-200/80 bg-zinc-50/50 p-2 shadow-sm">
   <img src="/transpiler_pipeline.svg" alt="The 7-Stage Transpiler Architecture Pipeline" class="w-full h-auto block select-none" />
 </div>
 
-By breaking down the transpilation process into these explicit stages, each component remains small, testable, and insulated from the complexities of other phases.
+Splitting the transpiler into explicit stages keeps each part small, easy to test, and isolated from the details of the other stages.
 
-Let us examine the very first stage in detail: **Source Discovery**.
+Let's look at the first stage in detail: **Source Discovery**.
 
 ---
 
@@ -68,9 +68,9 @@ Source Discovery solves this by handling three tasks:
 ### 1. Identifying Transpileable Sources
 
 A file on disk in a UniBasic repository typically falls into one of three categories:
-* **A Subroutine:** A callable program unit beginning with a `SUBROUTINE` declaration. These must transpile into independent Java classes.
-* **A Flat Executable Program:** A standalone routine that contains business logic and execution commands (`PRINT`, `CALL`, `STOP`) without an explicit subroutine header. These execute as main programs and must also transpile into runnable Java classes.
-* **A Pure Include Fragment:** A file containing shared `COMMON` memory blocks, record field offsets, or macro-like statements intended strictly for textual inclusion into other routines.
+* **A Subroutine:** A callable program unit that starts with a `SUBROUTINE` declaration. Each one transpiles into its own Java class.
+* **A Flat Executable Program:** A standalone routine with business logic and commands (`PRINT`, `CALL`, `STOP`) but no subroutine header. These run as main programs and also transpile into runnable Java classes.
+* **A Pure Include Fragment:** A file containing shared `COMMON` memory blocks, record field offsets, or macro statements meant only to be copied into other routines.
 
 ```basic
 * Example A: A Subroutine (Transpileable)
@@ -88,9 +88,9 @@ COMMON /ORDERS/ ORDER.CACHE(100), CACHE.COUNT
 EQUATE MAX.ORDERS TO 100
 ```
 
-If the transpiler attempted to compile every file on disk, attempting to transpile Example C on its own would generate an invalid, broken Java class: it has no execution entry point and declares unanchored shared variables. 
+If the transpiler tried to convert every file on disk, running on Example C alone would produce a broken Java class: it has no entry point and declares shared variables outside any routine. 
 
-Source Discovery inspects the codebase to categorize every file, filtering out pure include fragments and returning a strongly typed collection: `TranspileableSources`.
+Source Discovery scans the codebase to classify each file, filters out pure include fragments, and returns a strongly typed `TranspileableSources` collection.
 
 ```java
 // Note: Code trimmed for brevity
@@ -103,13 +103,13 @@ public final class TranspileableSources {
 }
 ```
 
-Each transpileable program is encapsulated as a `SourceFile` holding its path and source text. Only these verified program units advance to subsequent pipeline stages.
+Each transpileable program is wrapped in a `SourceFile` holding its path and source text. Only these verified programs move on to the next stages.
 
 ---
 
 ### 2. Inlining Includes
 
-Once transpileable files are identified, the discovery layer must assemble their true source text.
+Once transpileable files are identified, Source Discovery builds their complete source text.
 
 UniBasic relies heavily on textual inclusion using `$INCLUDE` or `INCLUDE` statements:
 
@@ -124,50 +124,50 @@ PROGRAM UPDATE.CUSTOMER
 STOP
 ```
 
-Because UniBasic lacks a native module system or namespace encapsulation, a program cannot be parsed in isolation until its include files are resolved. Source discovery recursively traverses the include hierarchy:
+Because UniBasic has no module system or namespaces, a program cannot be parsed on its own until its include files are pulled in. Source Discovery walks the include tree recursively:
 
-* **Arbitrary Nesting:** Resolving includes within includes to arbitrary depths across configured search paths.
-* **Duplicate Inclusion Guards:** Tracking visited include paths to prevent infinite recursion and redundant inlining.
-* **Monolithic Expansion:** Inlining shared memory blocks and data structures frequently expands a modest 150-line program into a **4,000+ line inlined monolith**.
+* **Arbitrary Nesting:** Resolving nested includes to any depth across the configured search paths.
+* **Duplicate Inclusion Guards:** Tracking already-visited include paths to prevent infinite loops and duplicate copying.
+* **Large File Expansion:** Inlining shared memory blocks and data layouts often turns a 150-line program into a **4,000+ line expanded file**.
 
-Crucially, inlining text presents a diagnostic challenge: when a 150-line program expands into a **4,000+ line inlined monolith**, debugging a syntax failure at line 3,240 becomes nearly impossible with standard tools. A raw exception tells you the token that failed, but provides zero context on which parent statement got lost, what branch was taken, or which include file introduced the broken syntax.
+Inlining text creates a debugging problem: when a 150-line program grows into a **4,000+ line expanded file**, tracking down a syntax error at line 3,240 is very hard with standard tools. A raw exception tells you which token failed, but gives no context about which enclosing statement was active, which branch the parser took, or which include file brought in the bad syntax.
 
-Rather than complicating the discovery layer with fragile line-mapping tables, we solve this diagnostic challenge downstream using **Parser Tracing** (explored in depth in [Part 6: Observability in Transpilers: Parser Tracing](/en/blog/inside_a_transpiler_parser_tracing/)). By treating parser rules as hierarchical spans, the parser records its exact execution trace, turning a 4,000-line monolith mystery into an actionable diagnostic tree that pinpoints the exact failing rule and context in seconds.
+Rather than adding complex line-mapping tables to Source Discovery, we solve this downstream with **Parser Tracing** (covered in [Part 6: Observability in Transpilers: Parser Tracing](/en/blog/inside_a_transpiler_parser_tracing/)). By treating parser rules as nested spans, the parser records its execution trace and turns a 4,000-line failure into a clear diagnostic tree that points to the exact failing rule and context in seconds.
 
 ---
 
 ### 3. Tracking Missing Includes and Diagnostic Reporting
 
-In a massive enterprise repository modified by hundreds of developers over decades, the discovery layer will inevitably encounter missing files. An include directive might reference a deprecated include file, an abandoned path, or a file that existed on a developer machine twenty years ago.
+In a large codebase modified by hundreds of developers over decades, Source Discovery will run into missing files. An include statement might point to a retired include file, a moved path, or a file that only existed on someone's machine twenty years ago.
 
-A naive pipeline aborts on the first missing file. Across 14,000 files, aborting on individual failures creates an agonizing cycle of fix-and-rerun.
+A naive pipeline stops on the first missing file. Across 14,000 files, stopping on one error at a time forces an endless cycle of fix-and-rerun.
 
-Source Discovery isolates missing includes gracefully:
+Source Discovery handles missing includes without halting:
 1. It records the missing file reference and the including file's origin.
 2. It logs all search directories that were checked.
 3. It marks the dependent program as unresolvable, isolates it, and continues scanning the remaining thousands of programs.
 
-At the conclusion of the discovery run, the transpiler generates a comprehensive diagnostic summary detailing every unresolved include across the entire system.
+At the end of the discovery run, the transpiler prints a diagnostic summary listing every missing include across the codebase.
 
 ---
 
 ### The Contract of Source Discovery
 
-The Source Discovery phase establishes the input contract for the rest of the transpiler front-end:
+Source Discovery defines the input contract for the rest of the transpiler front-end:
 
 * **Input:** File system repository paths, include directory search paths, and discovery configuration.
-* **Output:** A strongly typed `TranspileableSources` collection. Each transpileable source contains a fully inlined character buffer ready for the lexer, alongside an accumulated registry of missing include diagnostics.
+* **Output:** A strongly typed `TranspileableSources` collection. Each entry holds a fully inlined source string ready for the lexer, along with a list of any missing include diagnostics.
 
-Once Source Discovery completes, the transpiler never performs another disk lookup or file read. The entire pipeline operates in memory on these self-contained units.
+Once Source Discovery finishes, the transpiler never reads another input file from disk. The rest of the pipeline runs entirely in memory on these self-contained units.
 
-With the complete source text assembled and verified, execution transitions to the second stage: the **Lexer**.
+With the source text assembled and checked, execution moves to the second stage: the **Lexer**.
 
 
 ---
 
 ## Stage 2: Lexer
 
-Once Source Discovery produces inlined source text, the next phase begins: transforming raw character sequences into a typed, structured **Token Stream**.
+Once Source Discovery produces the inlined source text, the next stage turns raw characters into a typed **Token Stream**.
 
 The Lexer has a clean, one-way contract: it takes raw source text as input and produces a `TokenStream`. 
 
@@ -175,9 +175,9 @@ The Lexer has a clean, one-way contract: it takes raw source text as input and p
 
 ### 1. Decoupling the Parser from the Lexer
 
-Typically, parsers pull tokens on demand from the lexer (`lexer.nextToken()`), tightly coupling the two. In our architecture, :h[**the parser has zero knowledge of the lexer**].
+Typically, a parser pulls tokens from the lexer on demand (`lexer.nextToken()`), which couples the two together. In our design, :h[**the parser knows nothing about the lexer**].
 
-The Lexer runs **eagerly**: it tokenizes the entire source file upfront into a `TokenStream`. The parser never interacts with character streams, character offsets, or lexer internals. The `TokenStream` acts as an in-memory repository of all tokens:
+The Lexer runs **eagerly**: it tokenizes the entire source file upfront into a `TokenStream`. The parser never touches character streams, character offsets, or lexer state. The `TokenStream` is just an in-memory list of all tokens:
 
 ```java
 // Note: Code trimmed for brevity
@@ -217,7 +217,7 @@ public class TokenCursor {
 }
 ```
 
-Because token generation is eager and self-contained, parsing becomes a purely syntactic task operating on a clean, indexable sequence of tokens.
+Because tokenization runs upfront in one pass, parsing works purely on an indexable list of tokens.
 
 ---
 
@@ -227,7 +227,7 @@ A lexeme is simply the raw substring of characters extracted from the source cod
 
 The UniBasic lexer handles three types of lexemes:
 
-1. **Single-character lexemes:** Characters that stand entirely on their own, like `(`, `)`, `,`, or `@`. The lexer emits the token immediately without needing to inspect what comes next.
+1. **Single-character lexemes:** Characters that always stand alone, like `(`, `)`, `,`, or `@`. The lexer emits the token right away without looking ahead.
 2. **Dual-character lexemes:** Two-character operators like `+=`, `:=`, `<>`, or `<=`. Here, the lexer peeks at the next character to tell whether it is looking at a standalone operator (`+`) or a compound one (`+=`).
 3. **Multi-character lexemes:** Tokens that span multiple characters:
    * **Identifiers:** Variable names like `RECORD.NAME` or `REC$TAG`, which in UniBasic can contain dots, underscores, and dollar signs.
@@ -238,9 +238,9 @@ The UniBasic lexer handles three types of lexemes:
 
 ### 3. Core Design: PeekableCharacters and LastEmission
 
-Writing a lexer by manually managing string index variables (`source.charAt(currentIndex + 1)`) quickly leads to fragile code riddled with index-out-of-bounds checks. Our Lexer delegates character navigation to a specialized helper: `PeekableCharacters`.
+Managing string index arithmetic by hand (`source.charAt(currentIndex + 1)`) quickly fills a lexer with noisy bounds checks and off-by-one bugs. Our Lexer delegates character movement to a small helper class: `PeekableCharacters`.
 
-`PeekableCharacters` encapsulates all index arithmetic, boundary validations, and lookaheads. The Lexer itself never touches raw character offsets:
+`PeekableCharacters` hides all index math, bounds checks, and lookaheads so the Lexer never works with raw offsets:
 
 ```java
 // Note: Code trimmed for brevity
@@ -264,7 +264,7 @@ final class PeekableCharacters {
 }
 ```
 
-Because character navigation is abstracted, the core scanning loop in `Lexer` reads like a structured decision table:
+With character movement tucked into `PeekableCharacters`, the main loop in `Lexer` reads like a clean dispatch table:
 
 ```java
 // Note: Code trimmed for brevity
@@ -292,9 +292,9 @@ public TokenStream lex() {
 
 **Contextual Disambiguation via LastEmission**
 
-Some characters in UniBasic cannot be interpreted by inspecting the next character alone. For example, does a minus sign `-` mean binary subtraction (`PRICE - DISCOUNT`) or a negative numeric literal (`-10`)? Does an asterisk `*` mean multiplication or a comment?
+Some characters in UniBasic cannot be resolved just by peeking at the next character. For example, is `-` binary subtraction (`PRICE - DISCOUNT`) or a negative number (`-10`)? Is `*` multiplication or a comment?
 
-To resolve these cases without backtracking, the lexer tracks state through `LastEmission`. By recording the previously emitted token and whether it started the line, the lexer knows whether `-` follows an operator (making it a negative number) or follows an operand (making it binary subtraction).
+To resolve this without backtracking, the lexer tracks the previous token through `LastEmission`. By checking the last emitted token and whether it began the line, the lexer knows whether `-` follows an operator (a negative number) or an operand (subtraction).
 
 ---
 
@@ -318,10 +318,10 @@ void tokenizesIdentifierToken() {
 When this test executes:
 1. `characters.current()` reads the initial character `'R'`.
 2. `LexemeType.isIdentifierStart('R')` evaluates to `true`.
-3. The lexer bookmarks the starting index and advances across `'E'`, `'T'`, the dot `'.' `, `'V'`, `'A'`, and `'L'`.
+3. The lexer records the starting index and advances past `'E'`, `'T'`, `'.'`, `'V'`, `'A'`, and `'L'`.
 4. It extracts the complete substring `"RET.VAL"`.
 5. It checks whether `"RET.VAL"` is a reserved keyword in `Keywords`. Because it is not, it emits a `Token` of type `TokenType.Identifier` with the lexeme `"RET.VAL"` at line `1`.
-6. With the source text fully consumed, the lexer emits a final terminal `TokenType.EndOfSource` token into the stream.
+6. Once all characters are read, the lexer adds a final `TokenType.EndOfSource` token to the stream.
 
 ---
 
@@ -332,7 +332,7 @@ The Lexer establishes the boundary between raw characters and grammatical tokens
 * **Input:** Raw source text from a `SourceFile`.
 * **Output:** A `TokenStream` containing ordered `Token` instances, terminated with `EndOfSource`.
 
-With the token stream generated, execution proceeds to the third stage: **Parsers**.
+With the token stream ready, execution moves to the third stage: **Parsers**.
 
 
 ---
@@ -341,13 +341,13 @@ With the token stream generated, execution proceeds to the third stage: **Parser
 
 With a tokenized stream ready, execution advances to the third stage: **Parsers**.
 
-The parser's responsibility is to convert a linear sequence of tokens into a hierarchical, strongly typed **Source Abstract Syntax Tree (Source AST)**. It validates the syntactic structure of the language, ensures statements and expressions obey grammar rules, and produces an AST that faithfully reflects the legacy code as written.
+The parser converts a flat list of tokens into a strongly typed **Source Abstract Syntax Tree (Source AST)**. It checks that statements and expressions follow UniBasic's grammar rules and builds an AST that matches the original code as written.
 
 ---
 
 ### 1. Parser Organization and the Base Parser
 
-Rather than writing a monolithic parser class spanning tens of thousands of lines, the parser is organized into small, decoupled subparsers. Every statement form (such as `IF`, `LOOP`, `CALL`, or `SLEEP`) lives in its own dedicated parser class.
+Rather than writing one giant parser class of tens of thousands of lines, we split the parser into small, focused subparsers. Each statement type (such as `IF`, `LOOP`, `CALL`, or `SLEEP`) has its own parser class.
 
 All parsers inherit from a common base class: `Parser`. The base `Parser` holds the shared `TokenCursor` and provides a suite of `expect*` validation methods:
 
@@ -382,17 +382,17 @@ public abstract class Parser {
 }
 ```
 
-These `expect*` methods enforce language grammar rules deterministically. When an expected delimiter or keyword is missing, the parser throws an immediate, structured syntax exception rather than continuing forward in an invalid state.
+These `expect*` helpers enforce the grammar directly. If an expected delimiter or keyword is missing, the parser immediately throws a structured syntax exception instead of limping along in a broken state.
 
 ---
 
 ### 2. LL(1) and Recursive Descent
 
-Our statement parsing architecture is built on two foundational parsing techniques: **LL(1)** parsing and **Recursive Descent**.
+Our statement parser uses two classic techniques: **LL(1)** parsing and **Recursive Descent**.
 
 **What is LL(1)?**
 
-The name LL(1) breaks down into three core properties:
+The name LL(1) stands for three things:
 * **First L (Left-to-right):** The parser reads the token stream sequentially from beginning to end.
 * **Second L (Leftmost derivation):** The parser constructs the syntax tree from the top down, expanding the leftmost grammar rule first.
 * **(1) One Token Lookahead:** By default, the parser inspects the current token (`cursor.peek()`) to decide which statement parser or grammar branch to enter.
@@ -421,15 +421,15 @@ For example, an `IF` statement contains conditional branches, each of which cont
 
 While statements cleanly follow LL(1) recursive descent, mathematical and logical expressions do not. UniBasic expressions feature over ten levels of operator precedence, prefix operators (such as unary minus `-` or `NOT`), infix operators (such as `+`, `*`, and string concatenation `:`), and comparisons (such as `<>`, `>=`, and `#`).
 
-Trying to parse complex expressions using traditional recursive descent grammar rules requires creating a distinct method for every single precedence level (`parseAddition()`, `parseMultiplication()`, `parseComparison()`, `parsePrimary()`). This approach leads to deep call stacks, grammar explosion, and rigid code.
+Parsing expressions with plain recursive descent means writing a separate method for every precedence level (`parseAddition()`, `parseMultiplication()`, `parseComparison()`, `parsePrimary()`). That creates deep call stacks, repetitive boilerplate, and rigid code.
 
-To solve this, we use **Pratt Parsing** (Top-Down Operator Precedence parsing). Instead of nesting grammar rules across dozens of methods, Pratt parsing associates tokens with small, dedicated objects called **parselets**.
+Instead, we use **Pratt Parsing** (Top-Down Operator Precedence parsing). Rather than nesting grammar rules across dozens of methods, Pratt parsing pairs tokens with small objects called **parselets**.
 
-> Our expression parser design is directly inspired by Bob Nystrom's classic article, [Pratt Parsers: Expression Parsing Made Easy](https://journal.stuffwithstuff.com/2011/03/19/pratt-parsers-expression-parsing-made-easy/), which adapted Vaughan Pratt's 1973 top-down operator precedence algorithm into an elegant, object-oriented parselet architecture.
+> Our expression parser design is directly inspired by Bob Nystrom's classic article, [Pratt Parsers: Expression Parsing Made Easy](https://journal.stuffwithstuff.com/2011/03/19/pratt-parsers-expression-parsing-made-easy/), which adapted Vaughan Pratt's 1973 top-down operator precedence algorithm into a clean object-oriented design using parselets.
 
 **What is a Parselet?**
 
-A parselet is a micro-parser: an isolated object responsible for parsing an expression snippet associated with a specific token type. Instead of hardcoding every operator rule into a giant parser class, the expression parser acts as a flat dispatch engine that delegates work to these small, pluggable parselets.
+A parselet is a small, single-purpose parser for one token type in an expression. Instead of hardcoding every operator rule into one big parser class, the expression parser acts as a dispatcher that hands each token to its parselet.
 
 In Pratt parsing, parselets are categorized into two kinds based on their **syntactic position** in the token stream, rather than their mathematical operator type:
 
@@ -456,7 +456,7 @@ The parser never needs to guess or backtrack. If it is starting an expression, i
 
 **The Parselet Contracts**
 
-The core of Pratt parsing lies in its simplicity. The two parselet interfaces define clear, minimal contracts:
+Pratt parsing is built around two small interfaces:
 
 ```java
 // Note: Code trimmed for brevity
@@ -473,7 +473,7 @@ public interface InfixParselet {
 }
 ```
 
-Every `InfixParselet` defines a `precedence()` value. This represents its **binding power**: how tightly the operator pulls surrounding expressions toward itself. For example, multiplication (`Multiplicative`, level 6) binds more tightly than addition (`Additive`, level 5).
+Every `InfixParselet` defines a `precedence()` value. This is its **binding power**: how tightly the operator binds to its neighboring expressions. Multiplication (`Multiplicative`, level 6) binds tighter than addition (`Additive`, level 5).
 
 **Implementing an Infix Operator: BinaryOperatorParselet**
 
@@ -501,11 +501,11 @@ public class BinaryOperatorParselet implements InfixParselet {
 }
 ```
 
-Notice the call to `expressionParser.parse(precedence)`. The parselet invokes the parser recursively for the right-hand operand, passing **its own precedence** as the minimum precedence threshold. This single parameter naturally enforces left-associativity: the right-hand sub-expression only absorbs operators that bind strictly tighter than the current operator.
+Notice `expressionParser.parse(precedence)`. The parselet calls the parser recursively for the right-hand side and passes **its own precedence** as the floor. That one parameter gives us left-associativity automatically: the right-hand side only pulls in operators that bind strictly tighter than the current operator.
 
 **The Pratt Engine Loop**
 
-The entire expression parsing logic is driven by a single, compact loop inside `ExpressionParser`:
+The entire expression parser is driven by one short loop inside `ExpressionParser`:
 
 ```java
 // Note: Code trimmed for brevity
@@ -526,20 +526,20 @@ public Expression parse(Precedence minimumPrecedence) {
 }
 ```
 
-The algorithm operates in three straightforward steps:
-1. **Consume the prefix token:** The parser consumes the first token and executes its `PrefixParselet` to produce the initial `left` expression (for example, a literal number or variable).
-2. **Inspect the next operator's precedence:** The loop checks whether the next token has an infix parselet whose precedence strictly exceeds `minimumPrecedence`.
+This loop works in three steps:
+1. **Consume the prefix token:** The parser consumes the first token and runs its `PrefixParselet` to build the initial `left` expression (for example, a literal number or variable).
+2. **Inspect the next operator's precedence:** The loop checks whether the next token has an infix parselet whose precedence is strictly greater than `minimumPrecedence`.
 3. **Absorb and wrap:** If the next operator binds tighter, the parser consumes the operator token and calls its `InfixParselet`. That parselet consumes the right-hand side, wraps `left` and `right` into a new composite expression (such as a `Binary` node), and returns it as the new `left`.
 
 The loop repeats until the next token's precedence is lower than or equal to `minimumPrecedence`, or until an expression delimiter is reached.
 
 **Tracing Pratt Parsing: How `1 + 2 * 3` is Evaluated**
 
-To see how operator precedence and recursive execution resolve automatically, consider tracing the parsing of `1 + 2 * 3`:
+To see how precedence works in practice, trace how `1 + 2 * 3` is parsed:
 
 <img src="/pratt_parsing_trace.svg" alt="Recursive Pratt Parsing Trace for 1 + 2 * 3" class="w-full my-6 rounded-lg border border-zinc-200" />
 
-The diagram reveals how binding power naturally drives the recursive call stack:
+The diagram shows how binding power drives the call stack:
 
 1. **Call 1 (`minimumPrecedence = 0`):** Consumes `1`. It peeks `+` (precedence 5). Because 5 > 0, it enters the loop, consumes `+`, and invokes `BinaryOperatorParselet(+)`, which recursively calls `parse(5)`.
 2. **Call 2 (`minimumPrecedence = 5`):** Consumes `2`. It peeks `*` (precedence 6). Because 6 > 5, multiplication binds tighter than addition. It enters the loop, consumes `*`, and invokes `BinaryOperatorParselet(*)`, which recursively calls `parse(6)`.
@@ -553,7 +553,7 @@ As the call stack unwinds, Call 2 constructs `Binary(2 * 3)` and returns it to C
 
 While expression parsing relies on Pratt parsing, statement parsing is coordinated by a central dispatcher: `StatementParser`.
 
-Each call to `StatementParser.parse()` parses exactly one statement and returns. The dispatcher does not maintain loop counters or state machines; instead, it determines the statement kind through a clean three-step evaluation:
+Each call to `StatementParser.parse()` parses one statement and returns. It keeps no loop counters or state machines; instead, it picks the statement type in three steps:
 
 ```java
 // Note: Code trimmed for brevity
@@ -630,7 +630,7 @@ final class StatementParserRegistry {
 }
 ```
 
-This code snippet is simplified for clarity. In the production transpiler, `StatementParserRegistry` also serves as the single integration point for parser observability. Instead of registering bare suppliers, every parser is wrapped in a tracing decorator (`traced(IfParser.class, ...)`). This decorator automatically opens and closes hierarchical spans on a shared `ParserTrace`, recording exact token positions upon entry and exit. When a syntax failure occurs thousands of lines deep, this tracing layer produces an actionable diagnostic tree showing every enclosing parser that was active at the time of failure. We explore this span-based diagnostic system in depth in [Part 6: Observability in Transpilers: Parser Tracing](/en/blog/inside_a_transpiler_parser_tracing/).
+This code snippet is simplified for clarity. In the production transpiler, `StatementParserRegistry` also serves as the single integration point for parser observability. Instead of registering bare suppliers, every parser is wrapped in a tracing decorator (`traced(IfParser.class, ...)`). This decorator opens and closes nested spans on a shared `ParserTrace`, recording token positions on entry and exit. When a syntax error occurs thousands of lines into an expanded file, this tracing layer builds a diagnostic tree showing every enclosing parser that was active when it failed. We cover this span-based tracing system in [Part 6: Observability in Transpilers: Parser Tracing](/en/blog/inside_a_transpiler_parser_tracing/).
 
 **Simple Parsers versus Compound Parsers**
 
@@ -690,13 +690,13 @@ public class ForParser extends Parser {
 
 Notice `parseBody()` in `ForParser`: it repeatedly calls `this.statementParser.parse()` until it hits the terminating `NEXT` keyword. If a statement inside the loop is an `IF` condition, an assignment, or another nested `FOR` loop, `statementParser` resolves and parses it without `ForParser` needing to know anything about other language statements.
 
-This mutual recursion between `StatementParser` and compound statement parsers cleanly handles arbitrary nesting depths without complex state machines.
+This mutual recursion between `StatementParser` and compound statement parsers handles nesting to any depth without complex state machines.
 
 ---
 
 ### The Contract of Parsers
 
-The Parser stage establishes the bridge from linear tokens to structured syntax:
+The Parser stage turns flat tokens into structured syntax:
 
 * **Input:** A `TokenCursor` positioned at the beginning of the `TokenStream`.
 * **Output:** A strongly typed, purely syntactic `Source AST` (`UnibasicProgram`), completely decoupled from any target-language concepts.
@@ -708,14 +708,14 @@ With the Source AST constructed, execution moves to the fourth stage: **Semantic
 
 ## Stage 4: Semantic Analysis (SEMA)
 
-The parser's responsibility is purely syntactic: it builds an Abstract Syntax Tree that faithfully reflects the legacy code as written. But raw syntax alone is insufficient for translation. UniBasic code contains decades of historical idioms and legacy quirks:
-* **Calls to Missing Programs:** Subroutines were retired years ago. In UniBasic, calling an absent subroutine only fails at runtime if execution reaches that specific branch. In Java, however, referencing a non-existent class causes a compile-time failure that blocks the entire generated application from building.
+The parser only checks syntax: it builds an AST that reflects the UniBasic code as written. Syntax alone is not enough for translation, because UniBasic programs carry decades of legacy quirks:
+* **Calls to Missing Programs:** Some called subroutines were deleted or retired years ago. In UniBasic, calling a missing subroutine only fails at runtime if execution reaches that line. In Java, referencing a missing class breaks compilation for the whole application.
 * **Inline Conditional Expressions:** Assignments whose values are IF expressions (`ROW.TAG = IF c THEN a ELSE b`) have no direct assignment equivalent in Java.
-* **Redundant Array Declarations:** Shared include files often define `DIM` statements to size arrays. When such an include is inlined into a subroutine that already receives that array as a `MAT` parameter, retaining the `DIM` would cause Java to emit a fresh array allocation (`array = new UnibasicValue[n]`), silently overwriting and destroying the calling program's data.
+* **Redundant Array Declarations:** Shared include files often define `DIM` statements to size arrays. When that include is copied into a subroutine that already receives the array as a `MAT` parameter, keeping the `DIM` would generate a fresh array allocation (`array = new UnibasicValue[n]`) and overwrite the passed-in array.
 * **Global Shared Memory (`COMMON`):** Static global variables must be routed through session runtime calls.
-* **Arity Mismatches:** Subroutines called with varying argument counts across thousands of legacy call sites must be reconciled.
+* **Arity Mismatches:** Subroutines called with different numbers of arguments across thousands of call sites have to be reconciled.
 
-Giving that syntax **meaning, normalization, and semantic enrichment** is the responsibility of SEMA. 
+Cleaning up, normalizing, and attaching semantic meaning to that syntax is the job of SEMA. 
 
 Crucially, **SEMA remains 100% within the Source AST world**. It accepts a `UnibasicProgram` (Source AST) and returns an enriched `UnibasicProgram` (Source AST). It does not know or care about Java, target ASTs, or code generation.
 
@@ -723,9 +723,9 @@ Crucially, **SEMA remains 100% within the Source AST world**. It accepts a `Unib
 
 ### 1. The SEMA Pipeline Orchestration
 
-Rather than attempting to perform semantic analysis in a single monolithic pass, SEMA is structured as a pipeline of independent, single-purpose **micro-rewriters**. 
+Instead of running semantic analysis in one giant pass, SEMA is a pipeline of small, single-purpose **micro-rewriters**. 
 
-In our transpiler, `SemanticAnalyser` orchestrates **seventeen top-level passes** in a strict sequential chain. Some of these stages are themselves composite sub-pipelines: for example, `GotoAnalyser` alone executes fourteen dedicated micro-passes in sequence to untangle unstructured legacy jumps:
+In our transpiler, `SemanticAnalyser` runs **seventeen top-level passes** in a fixed order. Several of those passes are sub-pipelines themselves: `GotoAnalyser`, for example, runs fourteen micro-passes in sequence to untangle unstructured jumps:
 
 ```java
 // Note: Code trimmed for brevity
@@ -759,7 +759,7 @@ public final class SemanticAnalyser {
 }
 ```
 
-Instead of describing all fourteen passes in detail, consider a few representative examples that illustrate the variety of legacy problems SEMA resolves:
+Instead of walking through every pass in detail, here are a few examples of the legacy problems SEMA resolves:
 
 * **`MissingProgramCallRewriter`:** Replaces calls to retired legacy subroutines with safe placeholder statements, preventing unresolved symbol errors during Java builds.
 * **`IfExpressionToStatementRewriter`:** Rewrites assignments containing inline IF expressions (`X = IF cond THEN a ELSE b`) into standard IF statements (`IF cond THEN X = a ELSE X = b`), simplifying subsequent control-flow analysis.
@@ -773,7 +773,7 @@ Notice the design of this pipeline: each pass takes an immutable `UnibasicProgra
 
 ### 2. Core Architectural Design Patterns in SEMA
 
-Building a semantic analysis pipeline across millions of lines of code requires strict architectural discipline. SEMA relies on five foundational design patterns:
+Running semantic analysis across millions of lines of code takes clean structure. SEMA is built on five core design patterns:
 
 **1. Immutable AST**
 
@@ -845,15 +845,15 @@ public sealed interface Statement
 }
 ```
 
-Because AST nodes are immutable, a SEMA pass never modifies an AST node in place. When a pass performs a transformation, it returns a new node instance representing the modified construct, while `UnibasicProgram.copyFrom(original, newStatements)` produces a new root container for the resulting program.
+Because AST nodes are immutable, a SEMA pass never edits a node in place. When a pass changes something, it returns a new node, and `UnibasicProgram.copyFrom(original, newStatements)` creates an updated program root.
 
-This functional, immutable approach eliminates hidden side effects, guarantees thread safety across passes, and ensures zero state corruption bugs. Even with dozens of sequential passes creating new tree instances, the pipeline remains fast: in production, :h[**our transpiler processes over 14,000 UniBasic programs and completes the entire end-to-end pipeline in just 75 to 80 seconds to emit all Java files, with zero risk of cross-pass state corruption**].
+This immutable style avoids hidden side effects, makes passes thread-safe, and prevents state corruption across passes. Even with dozens of passes creating new tree nodes, the pipeline stays fast: in production, :h[**our transpiler processes over 14,000 UniBasic programs and finishes the entire pipeline in 75 to 80 seconds to write all Java files, with zero risk of cross-pass state corruption**].
 
 **2. The External Visitor Pattern: How Visit and Accept Work Together**
 
-In object-oriented design, language tools often fall into the trap of turning AST nodes into heavy objects by attaching validation logic, type checks, and transformation helpers directly onto node classes. This violates the Single Responsibility Principle and binds the syntax data structure tightly to specific analysis operations.
+Many language tools turn AST nodes into heavy objects by putting validation, type checks, and rewrite helpers directly on the node classes. That mixes data with behavior and ties the syntax tree to every analysis step.
 
-In our architecture, AST nodes remain pure, sealed data carriers. All transformation and analysis algorithms live strictly external in dedicated visitor classes:
+In our codebase, AST nodes are plain data records. All analysis and rewrite logic lives outside them in visitor classes:
 
 ```java
 // Note: Code trimmed for brevity
@@ -872,9 +872,9 @@ public interface StatementRewriteVisitor {
 
 For read-only inspection (such as gathering subroutine dependencies or scanning for undeclared variables), the architecture provides a companion `StatementVisitor` interface where each visit method returns `void`.
 
-When the transpiler traverses statements, each element is held as an abstract `Statement` reference. Because Java resolves method overloads at compile time rather than at runtime, writing `visitor.visit(statement)` directly will not compile: Java cannot know which specific overloaded method to invoke without a tedious sixty-branch `instanceof` ladder.
+When walking a list of statements, each element has the abstract `Statement` type. Because Java picks method overloads at compile time, `visitor.visit(statement)` will not compile: without a sixty-branch `instanceof` chain, Java does not know which overload to call.
 
-To avoid this, `accept` and `visit` collaborate through a clean two-step handshake:
+To avoid that, `accept` and `visit` use double dispatch in two steps:
 
 1. **The traversal asks the node to introduce itself:** The traversal calls `statement.accept(visitor)`. Java polymorphically dispatches this call to the concrete record instance (for example, `Statement.Call`).
 2. **The node introduces itself back to the visitor:** Inside `Statement.Call`, the node calls `visitor.visit(this)`:
@@ -888,7 +888,7 @@ To avoid this, `accept` and `visit` collaborate through a clean two-step handsha
    Because `this` is statically typed as `Statement.Call`, Java resolves the call directly to the overloaded `visit(Statement.Call)` method on the visitor at compile time.
 3. **The visitor returns the transformed or original statement:** If the visitor overrides `visit(Statement.Call)`, its custom transformation executes and returns the new statement. If not, the default identity method in `StatementRewriteVisitor` simply passes the statement through (`return statement;`).
 
-This collaboration delivers three key architectural advantages:
+This pattern gives us three clear benefits:
 
 * **Zero Type Cascades:** Neither the SEMA passes nor the AST nodes ever write `instanceof` checks or manual downcasts.
 * **Declarative Rewriter Passes:** A pass only overrides the specific statement kinds it alters. All other statement types fall through to the default identity method automatically.
@@ -898,10 +898,10 @@ This collaboration delivers three key architectural advantages:
 
 UniBasic contains over thirty statement types, many of which contain nested statement blocks (such as `IF` branches, `FOR` loops, `WHILE`/`UNTIL` loops, and `BEGIN CASE` clauses).
 
-If every SEMA rewriter had to manually traverse these nested blocks, the architecture would suffer from two severe problems:
+If every SEMA rewriter had to walk those nested blocks by hand, we would run into two problems:
 
-1. **Massive Boilerplate Duplication:** Every single rewriter would repeat dozens of lines of identical tree-walking recursion to unpack compound statements, map their inner bodies, and reconstruct new nodes.
-2. **Obscured Pass Intent:** Without a shared recursive visitor, you would have to read through every single `visit` method in a class just to figure out what the pass actually does. When ninety percent of the methods in a file are mechanical block-walking boilerplate, the actual transformation is buried like a needle in a haystack.
+1. **Massive Boilerplate Duplication:** Every rewriter would duplicate dozens of lines of identical tree-walking code to unpack compound statements, transform their bodies, and rebuild the nodes.
+2. **Obscured Pass Intent:** Without a shared recursive visitor, you would have to read every `visit` method in a class just to see what the pass actually changes. When 90% of a file is boilerplate block traversal, the real logic gets buried.
 
 To solve both problems, the base interface `RecursiveStatementRewriteVisitor` provides default recursive traversal logic for every compound statement:
 
@@ -945,9 +945,9 @@ public interface RecursiveStatementRewriteVisitor extends StatementRewriteVisito
 }
 ```
 
-By inheriting from `RecursiveStatementRewriteVisitor`, the architectural purpose of each SEMA pass becomes immediately apparent at a glance:
+By extending `RecursiveStatementRewriteVisitor`, each SEMA pass becomes easy to read at a glance:
 
-* **Intent-Revealing Code:** A rewriter class overrides only the specific node types it transforms. If an engineer opens `MissingProgramCallRewriter` and sees only `visit(Statement.Call)`, the purpose of the entire pass is understood in two seconds. There is no cognitive noise from irrelevant block traversal code.
+* **Intent-Revealing Code:** A rewriter only overrides the node types it actually changes. If you open `MissingProgramCallRewriter` and see only `visit(Statement.Call)`, you know what the pass does right away, with no noise from block traversal code.
 * **Guaranteed Deep Traversal:** Nested statements inside `IF` branches or `FOR` loops are automatically visited without the author having to remember to recurse manually.
 
 **4. Micro-Rewriters: One Job per Pass**
@@ -962,15 +962,15 @@ This strict separation ensures each pass is simple, isolated, and easy to verify
 
 **5. Strict Pass Isolation: Zero Inter-Pass Coupling**
 
-SEMA passes **never** invoke one another. Pass A never imports, calls, or depends on Pass B. While the passes are executed in a specific order by `SemanticAnalyser`, each pass operates as an isolated pure function: `UnibasicProgram -> UnibasicProgram`. This decoupling allows individual passes to be debugged, tested, reordered, or extended without fear of hidden side effects.
+SEMA passes **never** call one another. Pass A never imports or depends on Pass B. `SemanticAnalyser` runs them in a set order, and each pass behaves like a pure function: `UnibasicProgram -> UnibasicProgram`. That keeps passes easy to test, debug, and change without hidden side effects.
 
 ---
 
 ### 3. Deep Dive into a SEMA Pass: MissingProgramCallRewriter
 
-To see these design patterns working in unison, consider `MissingProgramCallRewriter`.
+To see these patterns together, look at `MissingProgramCallRewriter`.
 
-In a legacy codebase with decades of history, programs frequently call subroutines that no longer exist: they were deprecated, replaced by newer variants, or deleted years ago. In UniBasic, calling an absent subroutine only triggers a runtime failure if execution happens to hit that exact statement. But in Java, emitting a call to a non-existent class causes a compile-time failure that blocks the entire generated application from building.
+In a decades-old codebase, programs often call subroutines that no longer exist because they were retired, replaced, or deleted. In UniBasic, calling a missing subroutine only fails at runtime if that line executes. In Java, emitting a call to a missing class breaks the build for the entire application.
 
 `MissingProgramCallRewriter` intercepts calls to missing programs and transforms them into non-executable placeholder statements that retain the original subroutine name and the reason it was dropped:
 
@@ -1012,17 +1012,17 @@ The Semantic Analysis stage transforms raw syntactic trees into semantically val
 * **Input:** A syntactically valid `UnibasicProgram` straight from the parser.
 * **Output:** A semantically normalized and type-stamped `UnibasicProgram`.
 
-`UnibasicProgram` is the **final Source AST**. It represents the culmination of all lexical analysis, syntactic parsing, and semantic enrichment on the legacy code. Once SEMA completes, this source tree is complete and sealed: no further source-level passes ever modify it. It stands as the canonical, authoritative representation of the legacy program, ready to be translated across the language divide in **Stage 5: The Transformer**.
+`UnibasicProgram` is the **final Source AST** after lexing, parsing, and semantic cleanup. Once SEMA finishes, this tree is done: no later pass modifies it. It is the clean representation of the legacy program, ready to be converted to Java in **Stage 5: The Transformer**.
 
 ---
 
 ## Stage 5: The Transformer
 
-The transition from Semantic Analysis to Transformation represents the central architectural milestone of the transpiler pipeline: **crossing the language divide**.
+Moving from Semantic Analysis to the Transformer is the main turning point in the pipeline: **crossing from UniBasic to Java**.
 
-Up to this point, Stages 1 through 4 operated **100% within the Source AST world**. The lexer, parsers, and SEMA rewriters worked exclusively on UniBasic syntax and legacy constructs. Downstream, Stages 6 (Fact Promotion) and 7 (Emitter) will operate **100% within the Target AST world**, focusing entirely on Java class structures, variable scopes, and code generation.
+Stages 1 through 4 stay **100% inside the Source AST world**: the lexer, parsers, and SEMA rewriters only deal with UniBasic syntax and semantics. Downstream, Stages 6 (Fact Promotion) and 7 (Emitter) stay **100% inside the Target AST world**, dealing only with Java classes, variable scopes, and formatting.
 
-The **Transformer** is the sole architectural bridge connecting these two domains. Its responsibility is **AST Transformation**: translating semantically validated, type-stamped `UnibasicProgram` Source ASTs into pure, idiomatic `JavaProgram` Target ASTs.
+The **Transformer** is the only bridge between the two. Its job is **AST Transformation**: converting a validated, type-stamped `UnibasicProgram` Source AST into a `JavaProgram` Target AST.
 
 ---
 
@@ -1030,22 +1030,22 @@ The **Transformer** is the sole architectural bridge connecting these two domain
 
 When transpiling between closely aligned languages (such as Java to Kotlin or C to C++), many constructs share similar execution models: classes map to classes, methods map to methods, and conditional branches map directly.
 
-Migrating from a legacy procedural language like UniBasic to modern Java is fundamentally different. UniBasic statements are deeply intertwined with its database engine, and many of its core operations have **no equivalent language constructs in Java whatsoever**:
+Moving from a legacy procedural language like UniBasic to Java is very different. UniBasic statements are tied closely to its database engine, and many core operations have **no equivalent syntax in Java**:
 
 * **`MATREAD`:** In UniBasic, `MATREAD` is a first-class language statement that reads an entire record from a database file and automatically populates a dimensioned array. Java has no language keyword for reading database records into arrays.
 * **`SLEEP`:** Pausing execution is a built-in statement in UniBasic (`SLEEP 5`), whereas Java has no `sleep` statement; pausing execution requires calling an operating system or runtime API.
 * **`LOCATE`:** Searches dynamic delimited arrays and tracks the insertion index if a match is not found. Java has no built-in language construct for multi-value array searching.
 * **`OCONV` and `ICONV`:** Built-in operators for date, time, and currency masking that must become method calls on formatting runtime libraries.
 
-Because these legacy constructs have no counterparts in Java syntax, the transpiler cannot simply transcribe keywords or copy syntax trees. It must **transform** these high-level legacy operations into Target AST structures that Java actually understands: class definitions, instance method calls, runtime utility invocations, and try-catch blocks. Transformation is the engine that bridges this semantic gap.
+Because these operations have no direct Java syntax, the transpiler cannot just swap keywords. It has to **transform** them into Java Target AST constructs: classes, method calls, runtime library calls, and try-catch blocks.
 
 ---
 
 ### 1. Why Separate Source and Target ASTs?
 
-A common temptation in transpiler development is to construct a single "hybrid" AST: an object model where source language constructs and target language constructs share the same node classes.
+It is tempting to build a single "hybrid" AST where source and target constructs share the same node classes.
 
-In a hybrid AST, individual nodes are forced to accommodate both worlds simultaneously. A single statement node must represent legacy concepts (such as dynamic array delimiters, shared memory blocks, or matrix dimensioning) alongside Java concepts (such as visibility modifiers, static designations, and JVM type bounds). Every traversal pass becomes cluttered with defensive checks: *has this node already been partially transformed into Java, or is it still in its legacy form?* Worse, any change to the legacy grammar inadvertently ripples into code generation, and improvements to generated Java force modifications to source AST nodes.
+In a hybrid AST, nodes have to carry both worlds at once. One statement node ends up mixing legacy concepts (dynamic array delimiters, shared memory blocks, matrix dimensions) with Java concepts (visibility modifiers, static flags, JVM types). Every pass gets cluttered with checks asking whether a node is still in legacy form or already partly Java. Worse, changing the legacy grammar leaks into code generation, and improving the generated Java forces changes to source AST nodes.
 
 In our architecture, the boundary between the source language and the target language is absolute:
 
@@ -1053,9 +1053,9 @@ In our architecture, the boundary between the source language and the target lan
 * **Target AST (`target.ast`):** Models the syntax and structure of modern Java 17 (`Statement.Class`, `Statement.Method`, `Statement.LocalDeclaration`, `Statement.TryCatch`). It contains zero knowledge of UniBasic keywords or runtime quirks.
 * **Transformer Layer (`transformer`):** The dedicated translation bridge. Specialized transformers take analyzed Source AST nodes as input and emit clean Target AST nodes as output.
 
-This strict separation delivers three foundational advantages:
+Keeping the two ASTs separate gives us three main benefits:
 
-1. **Independent Evolution:** The Source AST faithfully models legacy syntax without compromise, while the Target AST models clean, idiomatic Java without legacy artifacts.
+1. **Independent Evolution:** The Source AST models UniBasic syntax cleanly, while the Target AST models clean, idiomatic Java without legacy artifacts.
 2. **A Dumb, Pure Emitter:** Because the Target AST already represents pure Java, the code generator (emitter) has zero business logic or legacy knowledge. It is a straightforward string serializer that prints formatting, braces, and semicolons.
 3. **Isolated Testability:** Every transformer can be verified in isolation with unit tests asserting that a specific Source AST node translates into the expected Target AST representation.
 
@@ -1121,7 +1121,7 @@ public sealed interface Statement
 }
 ```
 
-Notice how every record in this hierarchy represents a construct native to the Java programming language. UniBasic constructs like `COMMON`, `EQUATE`, `MATREAD`, and `GOSUB` have completely vanished.
+Every record in this hierarchy represents a native Java construct. UniBasic constructs like `COMMON`, `EQUATE`, `MATREAD`, and `GOSUB` are gone.
 
 ---
 
@@ -1210,9 +1210,9 @@ UniBasic statements are composed of expressions: variable identifiers, array acc
 * **Variable Name Normalization (`VariableNameTransformerRule`):** UniBasic identifiers use uppercase words separated by periods (such as `TOTAL.COUNT` or `CUST.NAME`). In Java, these must become idiomatic camelCase (`totalCount`, `custName`), or map to domain-specific names registered in an external domain registry.
 * **Zero-Based Array Indexing (`ArrayAccessZeroBasedIndicesTransformerRule`):** UniBasic arrays are 1-based (the first element is `SCORES(1)`). Java arrays are 0-based (`scores[0]`). Literal integer indices must be decremented by one, while dynamic variable indices (`SCORES(I)`) must be rewritten as `(i - 1)`.
 
-If every individual statement transformer had to manually implement identifier renaming, array index arithmetic, and expression coercion, that logic would be duplicated across dozens of transformer classes.
+If every statement transformer handled identifier renaming, array index math, and expression adjustments on its own, that code would be duplicated across dozens of classes.
 
-To keep transformers clean and maintainable, our architecture isolates expression-level rewrites into composable rules through the **`TransformerRule`** interface:
+To avoid that duplication, expression-level rewrites live in composable rules behind the **`TransformerRule`** interface:
 
 ```java
 // Note: Code trimmed for brevity
@@ -1375,7 +1375,7 @@ RESULT.COUNT = SCORES(1) + 10
 resultCount = scores[0].add(UnibasicValue.from(10));
 ```
 
-By decoupling statement structure from expression rewriting, each statement transformer focuses solely on its statement mapping, while expression rules remain modular, composable, and independently testable.
+Separating statement structure from expression rewriting lets each statement transformer focus on its own statement mapping while expression rules stay small, composable, and easy to test.
 
 ---
 
@@ -1383,20 +1383,20 @@ By decoupling statement structure from expression rewriting, each statement tran
 
 Notice that `SleepTransformer` does not hardcode class names or method strings like `"UnibasicOsRuntime.sleep"`.
 
-In naive transpiler designs, transformers often embed ad-hoc method strings directly into generated calls. This creates severe technical debt: runtime method names and signatures become scattered across dozens of transformer classes. If the runtime team renames a method or alters a parameter type, the transpiler silently generates broken Java code.
+In naive transpilers, transformers hardcode runtime method names as strings. That scatters runtime method names and signatures across dozens of classes. If the runtime team renames a method or changes a parameter type, the transpiler silently emits broken Java code.
 
 To prevent this coupling, every construct that requires runtime assistance delegates to our **[Target Runtime Library](/en/blog/inside_a_transpiler_target_runtime/)** through a structured two-layer abstraction:
 
 1. **Typed Call Candidates (`RuntimeCallCandidates`):** Every operation requiring runtime support is modeled as an immutable Java record (such as `RuntimeCallCandidates.SleepCandidate(duration)` or `ConvertCandidate(variable, search, replace)`). The transformer simply packages its transformed expressions into this record.
 2. **Centralized Resolution (`RuntimeCallFactory`):** The transformer passes the candidate to `runtimeCallFactory.resolve(candidate)`. The factory looks up the candidate in a centralized catalog (`RuntimeCallMappings`), validates argument counts and type bindings, and constructs the strongly-typed `Statement.Call.Runtime` node.
 
-This candidate-driven pattern keeps transformers completely decoupled from runtime implementation details. Furthermore, as discussed in [Building the Target Runtime: Contract-First Development and Automated Stub Generation](/en/blog/inside_a_transpiler_target_runtime/#contract-first-development-and-automated-stub-generation), this centralized registry acts as a single source of truth: our build tools use Java reflection to inspect all `RuntimeCallCandidates` records and automatically generate the Java interface stubs and contracts for the runtime library team, eliminating any possibility of interface drift.
+This candidate-driven pattern keeps transformers decoupled from runtime implementation details. As covered in [Building the Target Runtime: Contract-First Development and Automated Stub Generation](/en/blog/inside_a_transpiler_target_runtime/#contract-first-development-and-automated-stub-generation), this central registry acts as a single source of truth: our build tools inspect all `RuntimeCallCandidates` records via Java reflection and generate the interface stubs and contracts for the runtime library team automatically, preventing interface drift.
 
 ---
 
 ### The Contract of the Transformer
 
-The Transformer marks the definitive boundary between legacy semantics and modern target code:
+The Transformer is the boundary between legacy UniBasic and target Java:
 
 * **Input:** A semantically validated, type-stamped `UnibasicProgram` (Source AST).
 * **Output:** A fully structured, object-oriented `JavaProgram` (Target AST).
@@ -1411,7 +1411,7 @@ Once Stage 5 finishes transforming UniBasic into Java, the resulting `JavaProgra
 
 This brings us to **Stage 6: The Fact Promoter**.
 
-Just as Semantic Analysis (SEMA) resolves legacy semantic quirks within the Source AST, Fact Promotion resolves Java semantic, scoping, and architectural requirements within the Target AST.
+Just as SEMA resolves UniBasic quirks in the Source AST, Fact Promotion handles Java scoping, field promotion, and JVM constraints in the Target AST.
 
 ---
 
@@ -1419,7 +1419,7 @@ Just as Semantic Analysis (SEMA) resolves legacy semantic quirks within the Sour
 
 Why can't the Transformer directly emit finished Java AST nodes? Why do we need an entire analysis stage after transformation?
 
-The answer lies in the fundamental **domain mismatch** between a legacy procedural language and an object-oriented language like Java.
+The reason is the **domain mismatch** between a procedural language like UniBasic and an object-oriented language like Java.
 
 In UniBasic, programs follow a flat procedural execution model:
 * A file's main `SUBROUTINE` declaration acts as the program entry point.
@@ -1431,7 +1431,7 @@ When the Transformer converts this procedural program into an object-oriented Ja
 * The top-level `SUBROUTINE` becomes the class's **`public` method** (the entry point).
 * Every internal `GOSUB` jump label is transformed into a **`private` method** on that same class.
 
-This structural mapping immediately exposes Java-specific domain constraints that did not exist in the legacy source:
+This mapping exposes Java rules that did not exist in the UniBasic code:
 
 1. **Local Variables vs. Class Fields:** In UniBasic, internal jump labels freely access variables initialized by the main code. In Java, a private method cannot access another method's local stack frame. If a variable is read or written across both the public entry method and a private label method, it cannot remain a method-local variable: it must be **promoted to an instance field** on the class (`FieldCollector` and `FieldReferenceRewriter`).
 2. **Variable Declaration Hoisting:** In UniBasic, assigning a variable inside a conditional block makes it available everywhere downstream. But in Java, local variables are lexically scoped to the block `{ ... }` in which they are declared:
@@ -1443,7 +1443,7 @@ This structural mapping immediately exposes Java-specific domain constraints tha
    END
    PRINT BALANCE
    ```
-   If a transpiler naively translates the first assignment to `var balance = 100;` inside the `if` block, Java scoping rules cause a build failure:
+   If a transpiler simply translates the first assignment to `var balance = 100;` inside the `if` block, Java's scoping rules break the build:
    ```java
    if (status.equals("ACTIVE")) {
        var balance = 100; // Scoped strictly to this block!
@@ -1453,16 +1453,16 @@ This structural mapping immediately exposes Java-specific domain constraints tha
    System.out.println(balance); // Java build error: cannot find symbol 'balance'
    ```
    Because variables declared inside `{ ... }` blocks cease to exist when the block exits, their declarations must be **hoisted** to the enclosing method level before the block so they remain in scope for subsequent statements (`BlockAssignmentHoistRewriter` and `LocalDeclarationRewriter`).
-3. **Method Name Conflicts:** When a parameterless UniBasic subroutine has the same name as an internal jump label, both transform into zero-argument methods with identical names (`public void sumWidgets()` and `private void sumWidgets()`). Java rejects this as an illegal duplicate method declaration (`MethodNameClashRewriter`).
-4. **JVM Method Bytecode Limits:** The JVM imposes a strict 64 KB bytecode limit per method. A monolithic legacy program spanning thousands of lines easily breaches this limit and must be split across chained private methods (`LongClassSplitter`).
+3. **Method Name Conflicts:** When a parameterless UniBasic subroutine has the same name as an internal jump label, both transform into zero-argument methods with identical names (`public void sumWidgets()` and `private void sumWidgets()`). Java rejects this as a duplicate method declaration (`MethodNameClashRewriter`).
+4. **JVM Method Bytecode Limits:** The JVM enforces a 64 KB bytecode limit per method. A large legacy program of several thousand lines easily hits this limit and has to be split across chained private methods (`LongClassSplitter`).
 
-Notice why these issues could never be addressed in SEMA: **SEMA operates in the UniBasic world**, where classes, fields, lexical block scoping, and JVM limits do not exist. Fact Promotion operates **100% within the Target AST world** to reconcile these Java-specific domain constraints.
+Notice why SEMA could never solve these issues: **SEMA works in the UniBasic world**, where classes, fields, block scoping, and JVM limits do not exist. Fact Promotion works **100% in the Target AST world** to satisfy these Java rules.
 
 ---
 
 ### 2. Architectural Symmetry: SEMA on the Target AST
 
-Architecturally, `FactPromoter` is designed with the exact same discipline as `SemanticAnalyser`. It runs a sequential pipeline of isolated **micro-rewriters** across the Target AST:
+`FactPromoter` follows the same structure as `SemanticAnalyser`. It runs a sequence of isolated **micro-rewriters** over the Target AST:
 
 ```java
 // Note: Code trimmed for brevity
@@ -1484,12 +1484,12 @@ public class FactPromoter {
 }
 ```
 
-In our transpiler, `FactPromoter` coordinates **sixteen specialized passes** over the Target AST. Rather than detailing every single pass, consider a few representative examples that illustrate how Fact Promotion adapts code to Java's semantic and scoping model:
+In our transpiler, `FactPromoter` runs **sixteen focused passes** over the Target AST. Instead of walking through all sixteen, here are a few examples of how Fact Promotion adapts the code to Java's scoping and structural rules:
 
 * **`MethodNameClashRewriter`:** Detects collisions where a parameterless subroutine and an internal jump label share the same name. It renames the private helper to `routine<Name>` and updates internal call sites to prevent duplicate method declaration errors in Java.
 * **`BlockAssignmentHoistRewriter`:** Identifies variables assigned inside conditional branches or loop bodies and hoists declaration hints to the enclosing method level, ensuring variables do not fall out of lexical scope downstream.
 * **`FieldCollector` and `FieldReferenceRewriter`:** Scans methods across the class to identify variables accessed across both the public entry method and private label methods, promoting them into class-level instance fields (`this.fieldName`).
-* **`LongClassSplitter`:** Breaks monolithic methods spanning thousands of lines into chained private methods, keeping every generated method well under the JVM 64 KB bytecode limit.
+* **`LongClassSplitter`:** Splits very large methods spanning thousands of lines into chained private methods so every method stays well below the JVM 64 KB bytecode limit.
 * **`LocalDeclarationRewriter`:** Finds the first assignment to each remaining method-local variable and transforms it into a `var` declaration (`var balance = 100;`), eliminating manual type bookkeeping during emission.
 
 The design patterns mirror SEMA completely:
@@ -1532,13 +1532,13 @@ public class SumWidgets {
 }
 ```
 
-Because both methods share the exact same name and zero arguments, Java rejects this as an illegal duplicate method declaration. Furthermore, calling `this.sumWidgets()` becomes ambiguous and can trigger infinite recursion.
+Because both methods have the same name and zero arguments, Java rejects this as a duplicate method declaration. Calling `this.sumWidgets()` would also be ambiguous and could cause infinite recursion.
 
 To resolve this conflict, the transpiler must do two things:
 1. Rename the private helper method declaration from `sumWidgets` to `routineSumWidgets`.
 2. Locate and rewrite every private call site calling `sumWidgets()` anywhere across the entire class, even if buried inside deeply nested `if` statements, loops, or `try-catch` blocks.
 
-How does Fact Promotion locate and rewrite these call sites without writing hundreds of lines of mechanical tree-walking code?
+How does Fact Promotion find and update these call sites without writing hundreds of lines of tree-walking boilerplate?
 
 The answer is that :h[**Fact Promotion rewriters use the exact same External Visitor Pattern as SEMA**].
 
@@ -1612,13 +1612,13 @@ Notice how `PrivateMethodRenamer` operates as a pure Target AST visitor:
 * **Targeted Dispatch:** The visitor overrides only the exact AST node it cares about: `visit(Statement.Call.Private)`. When it encounters a private call targeting `oldName`, it returns a new `Statement.Call.Private(newName)`. All other statement types pass through untouched.
 * **Declaration Renaming:** When visiting method declarations, it checks whether the method is `PRIVATE` and matches `oldName`, renaming the declaration to `routineSumWidgets`. The public `sumWidgets()` method retains its original name and signature, ensuring external call sites remain completely unaffected.
 
-This architectural symmetry proves that whether analyzing legacy UniBasic constructs or adapting modern Java constructs, :h[**our transpiler relies on the same decoupled visitor patterns across both source and target domains**].
+This symmetry shows that whether we are analyzing UniBasic or adapting Java, :h[**the transpiler uses the exact same visitor pattern on both sides**].
 
 ---
 
 ### The Contract of Fact Promotion
 
-Fact Promotion ensures that transformed Target AST trees adhere strictly to Java's semantic and scoping rules:
+Fact Promotion makes sure the Target AST follows Java's scoping and structural rules:
 
 * **Input:** A raw `JavaProgram` produced by the Transformer, where variables and methods still reflect procedural UniBasic scoping.
 * **Output:** A semantically sound `JavaProgram` with promoted class fields, properly scoped local declarations, resolved method name clashes, and hoisted imports.
@@ -1640,7 +1640,7 @@ The responsibility of the Emitter is straightforward: convert the in-memory Targ
 
 ### 1. The "Dumb" Serializer: Why Emitters Should Never Be Smart
 
-In naive transpiler architectures, code emission is often treated as an informal exercise in string concatenation. A single monolithic visitor walks the AST, inspects statement kinds, evaluates type information, and appends strings to an ad-hoc `StringBuilder`:
+In naive transpilers, code emission is often built as one big string-concatenation loop. A single visitor walks the AST, checks statement types, looks up type info, and appends text to a `StringBuilder`:
 
 ```java
 // Note: Code trimmed for brevity
@@ -1654,7 +1654,7 @@ if (node instanceof LegacyCall call) {
 }
 ```
 
-This pattern is a notorious trap. Mixing semantic decisions with string formatting creates a fragile codebase where minor indentation tweaks risk breaking language semantics, and testing requires parsing emitted text rather than asserting against structured data.
+That pattern is a common trap. Mixing semantic checks with string formatting makes the code hard to maintain: small formatting tweaks can break generated logic, and tests have to check raw output strings instead of structured data.
 
 In our architecture, :h[**the Emitter is intentionally dumb**]:
 
@@ -1742,12 +1742,12 @@ Rather than scattering semicolon logic across string templates, the base `Emitte
 
 **Core Advantages of the Template Architecture**
 
-The combination of the Template Method pattern in `Emitter` and the syntax-aware `Template` hierarchy provides several key architectural advantages:
+Pairing the Template Method pattern in `Emitter` with the syntax-aware `Template` hierarchy gives us several clear benefits:
 
-1. **Enforcing Language Invariants at the Class Level:** Statement termination rules in Java are absolute. By structuring `emit()` as a Template Method, `Emitter` enforces this invariant at the class level. Every subclass is required to answer `needsStatementTerminator()`. A developer adding a new statement emitter cannot accidentally forget semicolons: the base class guarantees consistent application across the entire codebase.
-2. **Decoupling AST Semantics from Formatting Rules:** Emitters remain strictly **AST-aware**: they inspect `target.ast` records and assemble syntax components, but contain zero knowledge of character formatting, newlines, or indentation counting. Conversely, templates remain strictly **syntax-aware**: they know how Java keywords, braces, parentheses, and indentation levels look on disk, but have zero knowledge of AST nodes. If formatting rules change (such as altering indentation width or brace placement), only `Template` classes are modified; not a single AST emitter is touched.
-3. **Deferred Rendering and Contextual Indentation:** In naive transpilers using `StringBuilder`, indentation is tracked imperatively with mutable counters (`indent++`, `indent--`). A single missed decrement inside a nested conditional branch permanently skews indentation for every statement downstream. With the Template pattern, string generation is **deferred**. Emitters construct an in-memory template tree, and rendering only begins when `template.render(0)` is invoked on the root compilation unit. Each template renders its children contextually by passing `depth + 1`, making it mathematically impossible for nested blocks to corrupt indentation in sibling or enclosing statements.
-4. **Isolated Unit Testability:** Emitters and templates can be verified independently. Emitter unit tests assert that given AST nodes produce the correct `Template` structures, while template unit tests verify exact indentation and line layouts without needing to instantiate AST trees.
+1. **Enforcing Language Invariants at the Class Level:** Java's semicolon rules are strict. By making `emit()` a Template Method, `Emitter` enforces this rule in the base class. Every subclass must implement `needsStatementTerminator()`, so a developer adding a new emitter cannot forget a semicolon.
+2. **Decoupling AST Semantics from Formatting Rules:** Emitters are **AST-aware**: they inspect `target.ast` records and build templates, with no knowledge of spaces, newlines, or indentation depth. Templates are **syntax-aware**: they know how to format Java keywords, braces, parentheses, and indentation, with no knowledge of AST nodes. If formatting changes (such as indentation width or brace style), only `Template` classes change; no emitter has to be touched.
+3. **Deferred Rendering and Contextual Indentation:** When using `StringBuilder`, indentation is usually tracked with mutable counters (`indent++`, `indent--`). One missed decrement inside a nested branch throws off indentation for the rest of the file. With templates, rendering is **deferred**: emitters build a template tree first, and text generation only starts when `template.render(0)` runs on the root. Each block template renders its children with `depth + 1`, so a nested block can never corrupt the indentation of surrounding statements.
+4. **Isolated Unit Testability:** Emitter tests check that AST nodes produce the right `Template` tree, while template tests check exact indentation and line layouts without building any AST nodes.
 
 Just like the Transformer and SEMA, statement emission is coordinated through a dedicated registry:
 
@@ -1838,7 +1838,7 @@ The contract of the Emitter concludes the transpilation pipeline:
 * **Input:** A fully validated, fact-promoted `JavaProgram` Target AST.
 * **Output:** A root `Template` hierarchy representing the complete Java class.
 
-Once the Emitter produces the root template, all AST processing is done. Because templates are hierarchical, all that remains is for a renderer to evaluate the layout and a sink to write the output:
+Once the Emitter builds the root template, all AST work is finished. A renderer turns the template tree into text and a sink writes the result:
 
 ```java
 // Note: Code trimmed for brevity
@@ -1854,13 +1854,13 @@ A lightweight `Renderer` coordinates this final step with a pluggable `Sink`:
 * **`Sink.Disk`:** Writes `.java` source files to disk within standard Gradle multi-module directory structures (`<outputDirectory>/<module>/src/main/java/<package path>/<file>`).
 * **`Sink.InMemory`:** Captures rendered files in memory, allowing automated test suites to verify generated Java code across hundreds of programs in milliseconds without disk I/O overhead.
 
-With the completion of Stage 7, :h[**the transformation from legacy MultiValue UniBasic to idiomatic, buildable Java is complete**].
+At the end of Stage 7, :h[**the transformation from legacy MultiValue UniBasic to idiomatic, buildable Java is complete**].
 
 ---
 
 ## The Complete Pipeline in Action: Tracing an End-to-End Example
 
-Now that we have examined all seven stages individually, let us trace a single statement as it journeys through the entire pipeline:
+Now that we have covered all seven stages, let's trace a single statement through the entire pipeline:
 
 ```basic
 SLEEP DURATION + 5
@@ -1873,7 +1873,7 @@ Here is what happens at each stage:
 | **Stage 1: Source Discovery** | File intake and preprocessing | Resolves include dependencies and feeds raw UniBasic text into the pipeline. |
 | **Stage 2: The Lexer** | Streaming tokenization | Produces token stream: `[KEYWORD_SLEEP, IDENTIFIER("DURATION"), PLUS, NUMBER("5")]`. |
 | **Stage 3: The Parser** | Pratt expression parsing | Constructs Source AST node: `source.ast.Statement.Sleep(new Expression.Binary(new Expression.Identifier("DURATION"), BinaryOperator.Plus, new Expression.IntegerLiteral(5)))`. |
-| **Stage 4: SEMA** | Semantic analysis and validation | Resolves variable bindings, verifies arity, and validates expression validity. Returns type-stamped Source AST. |
+| **Stage 4: SEMA** | Semantic analysis and validation | Resolves variable bindings, checks argument counts, and validates expressions. Returns type-stamped Source AST. |
 | **Stage 5: The Transformer** | AST Transformation across domains | Transforms `Statement.Sleep` into `Statement.Call.Runtime` using `RuntimeCallCandidates.SleepCandidate`, mapping to `UnibasicOsRuntime.sleep(...)`. |
 | **Stage 6: The Fact Promoter** | Target domain adaptation | Detects whether `duration` is local or shared. If shared with an internal label, promotes it to an instance field; otherwise hoists declaration as `var duration`. |
 | **Stage 7: The Emitter** | Text serialization | `CallEmitter` wraps expressions into `FixedLayoutTemplate.runtimeCall`, `Emitter` appends `;`, and `Sink.Disk` writes the formatted line to disk: `UnibasicOsRuntime.sleep(duration.add(UnibasicValue.from(5)));`. |
@@ -1882,19 +1882,19 @@ Here is what happens at each stage:
 
 ## Key Architectural Takeaways
 
-Building a production-grade transpiler capable of converting millions of lines of legacy business logic requires disciplined architectural patterns. The key lessons from our implementation include:
+Building a transpiler that can convert millions of lines of legacy business logic comes down to a few clean structural choices. The main lessons from our implementation are:
 
-1. **Strict Stage Decoupling:** Every stage has a single, non-negotiable contract with defined inputs and outputs. The Lexer does not parse. The Parser does not validate types. The Transformer does not promote class fields. The Emitter does not make semantic decisions.
-2. **Immutable ASTs Over In-Place Mutation:** AST nodes are immutable records. Modifications always construct new nodes. This prevents subtle spooky-action-at-a-distance bugs, makes micro-passes trivially testable, and allows safe multi-threaded processing.
+1. **Strict Stage Decoupling:** Every stage has one clear contract with fixed inputs and outputs. The Lexer does not parse. The Parser does not validate types. The Transformer does not promote class fields. The Emitter does not make semantic decisions.
+2. **Immutable ASTs Over In-Place Mutation:** AST nodes are immutable records. Modifications always construct new nodes. This prevents hard-to-track state bugs, makes micro-passes easy to test, and allows safe multi-threaded runs.
 3. **Dual-AST Architecture (Source vs. Target):** Never blend legacy language semantics with target language semantics in a single hybrid AST. Keeping `source.ast` and `target.ast` strictly separated isolates language quirks and keeps each AST clean, idiomatic, and strongly typed.
 4. **Architectural Symmetry (SEMA vs. Fact Promotion):** Analysis passes on the Source AST (SEMA) address legacy domain quirks. Analysis passes on the Target AST (Fact Promotion) address target domain requirements. Both use identical external visitor patterns and micro-rewriters.
 5. **Decoupled Runtime with Candidate Records:** Decouple code transformers from target runtime libraries using typed candidate records (`RuntimeCallCandidates`). Centralizing runtime bindings prevents interface drift and allows automated generation of runtime contracts.
-6. **Two-Tier Serialization:** Keep emitters AST-aware and templates syntax-aware. Base classes enforce statement termination at build time, eliminating trailing semicolon errors and string concatenation spaghetti.
+6. **Two-Tier Serialization:** Keep emitters AST-aware and templates syntax-aware. Base classes enforce statement semicolons automatically, avoiding missing-semicolon bugs and messy string concatenation.
 
 ---
 
 ## What Is Next in the Series?
 
-Now that we have explored the end-to-end architecture of the transpiler pipeline, the next article takes a deep dive into the engine room of tree transformations:
+Now that we have walked through the full transpiler pipeline, the next article looks closely at how the tree rewrites work:
 
 Continue reading with [Inside a Transpiler (Part 2): Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/), where we explore how immutable ASTs, structural sharing, SEMA, and Fact Promotion bridge legacy procedural semantics and modern JVM constraints.

@@ -9,19 +9,19 @@ draft: false
 caption: "Inside a Transpiler: Introduction"
 ---
 
-Enterprise software modernization often hits an unavoidable reality: millions of lines of mission-critical business logic locked inside legacy programming languages. Rewriting such systems by hand is prohibitively expensive, error-prone, and can take years to reach parity.
+Modernizing large business systems runs into a common reality: millions of lines of critical business logic locked inside older languages. Rewriting all of that code by hand is slow, expensive, and error-prone.
 
-We recently undertook the challenge of modernizing an enterprise system written in **[UniBasic](https://www.unibasic.com/)**, migrating it entirely to **Java 17**.
+We recently migrated an enterprise system written in **[UniBasic](https://www.unibasic.com/)** over to **Java 17**.
 
 ## What is UniBasic?
 
-UniBasic is a procedural, dynamically typed programming language used primarily with database systems like Rocket UniData and UniVerse. Designed for data-intensive business applications, it operates under very different principles than modern object-oriented or statically typed languages:
+UniBasic is a procedural, dynamically typed programming language used primarily with database systems like Rocket UniData and UniVerse. Built for data-heavy business applications, it works very differently from modern object-oriented or statically typed languages:
 
-* **Dynamic Typing & String-Number Duality:** Variables have no static type declarations. A variable holding `"42"` can participate in arithmetic, string concatenation, or boolean comparisons without explicit conversion.
-* **Dynamic Multi-Value Arrays:** Rather than using formal object structures or relational tables, UniBasic encodes hierarchical records into continuous strings delimited by system marks such as Attribute Marks (`@AM`) and Value Marks (`@VM`), forming dynamic nested data structures.
+* **Dynamic Typing & String-Number Duality:** Variables have no static type declarations. A variable holding `"42"` can take part in math, string concatenation, or boolean checks without explicit conversion.
+* **Dynamic Multi-Value Arrays:** Instead of classes or tables, UniBasic packs nested records into plain strings separated by delimiter characters such as Attribute Marks (`@AM`) and Value Marks (`@VM`).
 * **Pass-by-Reference by Default:** Variable arguments passed to a subroutine (`CALL`) are passed by reference. Changes made inside the subroutine immediately update the calling program's variables.
-* **Global Shared State via COMMON:** Subroutines share state across separate files through named or unnamed `COMMON` memory blocks, functioning like shared global heap segments.
-* **Unstructured Control Flow:** Execution relies heavily on `GOTO`, `GOSUB`, and labels. Labels can be placed anywhere: even inside the body of an `IF` block or inside a loop. Code can jump directly into a nested conditional branch from elsewhere, bypassing the `IF` condition entirely.
+* **Global Shared State via COMMON:** Subroutines share state across separate files through named or unnamed `COMMON` memory blocks, acting like shared global variables.
+* **Unstructured Control Flow:** Code relies heavily on `GOTO`, `GOSUB`, and labels. Labels can sit anywhere, even inside an `IF` block or loop, and code can jump directly into a conditional branch from outside.
 
 To see these characteristics in action, consider a typical snippet:
 
@@ -44,17 +44,17 @@ RETURN
 2. **Dynamic multi-value arrays:** `RECORD` is stored as a single flat string where attributes are separated by `@AM` and nested entries within an attribute are separated by `@VM`. `RECORD<1, 2> = "ITEM-42"` writes to the 2nd entry inside the 1st attribute, inserting missing delimiters if needed.
 3. **Pass-by-reference by default:** `CALL` invokes an external subroutine; both `TOTAL` and `RECORD` are passed by reference and can be updated inside `PROCESS.ITEM`.
 4. **Shared local state:** `GOSUB` jumps to a local label. It does not create a new stack frame: the main routine and the target label share the exact same variable scope.
-5. **Labels as jump targets:** `PRINT.TOTAL:` is not a function with its own scope; it is merely an address marker in the program.
-6. **String-number coercion:** The string `"0"` is implicitly coerced to a number to perform addition.
+5. **Labels as jump targets:** `PRINT.TOTAL:` is not a function with its own scope; it is simply a line marker in the program.
+6. **String-number conversion:** The string `"0"` is automatically treated as a number when adding `10`.
 
 <div class="not-prose my-6 rounded-xl border border-sky-200 bg-sky-50/50 p-5 font-sans">
   <div class="text-xs font-mono font-bold uppercase tracking-wider text-sky-700 mb-1.5">Syntax Note: Dynamic Attributes (&lt;...&gt;) vs. Arrays ((...))</div>
   <p class="text-[14.5px] text-zinc-700 leading-relaxed m-0">
-    In UniBasic, angle brackets (<code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">RECORD&lt;1, 2&gt;</code>) index into a delimiter-separated string, whereas parentheses (<code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">DIM SCORES(10)</code> and <code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">SCORES(1)</code>) declare and index a fixed-size 1-based array, sharing the exact same syntax as a function call.
+    In UniBasic, angle brackets (<code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">RECORD&lt;1, 2&gt;</code>) index into a delimiter-separated string, whereas parentheses (<code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">DIM SCORES(10)</code> and <code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">SCORES(1)</code>) declare and index a fixed-size 1-based array, using the same syntax as a function call.
   </p>
 </div>
 
-Because Java is a statically typed language, the transpiler must bridge the divide between UniBasic's dynamic variables and Java's rigid type system. While our target runtime provides an impedance-matching value box (`UnibasicValue`) for dynamic string-number duality, certain constructs require exact static types (such as dimensioned arrays and command execution results). To bridge this divide, the transpiler performs whole-program **type binding and cross-program type propagation**, constructing per-program symbol tables and propagating types across subroutine call boundaries until reaching a stable fixpoint.
+Because Java checks types at compile time, the transpiler has to connect UniBasic's untyped variables to Java's strict type rules. Our target runtime provides a wrapper type (`UnibasicValue`) for variables that switch between strings and numbers, while constructs such as dimensioned arrays and command results need exact static types. To make method signatures match across files, the transpiler builds per-program symbol tables and propagates types across `CALL` boundaries until every variable's type settles.
 
 ### What Does the Generated Java Look Like?
 
@@ -97,13 +97,11 @@ public class CountUp {
 }
 ```
 
-Even in seven lines of UniBasic, you can already see several core mechanics at work: `counter` becomes an instance field because the main routine and `INCREMENT` share it, the `INCREMENT:` label becomes a private method (`increment()`), fall-through execution at the end of the main code is preserved explicitly, and dynamic arithmetic transforms into `UnibasicValue` calls.
+Even in seven lines of UniBasic, you can already see several core steps at work: `counter` becomes an instance field because the main routine and `INCREMENT` share it, `INCREMENT:` becomes a private method (`increment()`), fall-through execution at the end of the main code stays intact, and dynamic math turns into `UnibasicValue` calls.
 
 ## The Mission: Transpiling 14,000+ Files
 
-Our target was not a toy demo. We were tasked with transpiling **more than 14,000 legacy source files** into clean, compilable Java.
-
-Furthermore, we established clear success criteria:
+This was not a toy demo. We had to migrate **more than 14,000 legacy source files** into clean, compilable Java, guided by three clear goals:
 
 <div class="grid grid-cols-1 md:grid-cols-3 gap-4 my-6 font-sans">
   <div class="p-5 bg-gradient-to-br from-emerald-50/50 via-white to-white border border-emerald-200/80 rounded-2xl flex flex-col justify-between hover:shadow-md hover:border-emerald-300 transition-all duration-300">
@@ -132,7 +130,7 @@ Furthermore, we established clear success criteria:
           <div class="font-bold text-[15px] text-zinc-900 leading-snug">Behavioral Parity</div>
         </div>
       </div>
-      <p style="margin: 0;" class="text-[13.5px] text-zinc-600 leading-relaxed">Transpiled code must preserve 100% of runtime semantics, memory mutations, and control flow guarantees of the original UniBasic programs.</p>
+      <p style="margin: 0;" class="text-[13.5px] text-zinc-600 leading-relaxed">Transpiled code must preserve the exact runtime behavior, variable changes, and control flow of the original UniBasic programs.</p>
     </div>
   </div>
 
@@ -152,15 +150,15 @@ Furthermore, we established clear success criteria:
   </div>
 </div>
 
-To achieve this, we decided to build a dedicated, industrial-grade **source-to-source transpiler** from scratch.
+To meet these goals, we built a deterministic **source-to-source transpiler** from scratch.
 
 ## Reverse-Engineering a Grammar Without a Specification
 
-In textbook language engineering, you start with a clean, formal EBNF grammar specification. We had no such luxury.
+In textbook compiler work, you start with a clean, formal EBNF grammar. We did not have one.
 
-UniBasic has no formal grammar specification (at least nothing that is publicly available). To build our parsers, we had to reverse-engineer the syntax empirically by mining the client's 14,000-file codebase to study every real-world variation of how statements were written in production.
+UniBasic has no public formal grammar specification. To build our parsers, we scanned the client's 14,000-file codebase to collect every real-world variation of how statements were written in production.
 
-For example, a construct like `MATREAD` can appear with various combinations of optional clauses (`FROM`, `THEN`, `ELSE`, `LOCKED`, `ON ERROR`). By analyzing every production usage across the codebase, we uncovered how developers actually wrote these constructs over decades, allowing us to build parsers that handled real-world code rather than textbook assumptions. Their codebase itself became our living specification.
+For example, `MATREAD` appears with different combinations of optional clauses (`FROM`, `THEN`, `ELSE`, `LOCKED`, `ON ERROR`). Studying every production usage across the codebase showed how developers actually wrote these constructs over decades, letting us build parsers for real code rather than guesses. Their codebase became our working spec.
 
 <div class="my-8 p-6 bg-gradient-to-br from-purple-50/60 via-white to-white border border-purple-200/80 rounded-2xl font-sans shadow-xs">
   <div class="flex items-center gap-3 mb-4">
@@ -174,34 +172,34 @@ For example, a construct like `MATREAD` can appear with various combinations of 
   </div>
 
   <p class="text-zinc-700 text-[15px] leading-relaxed mb-4">
-    Building a transpiler from scratch without an official grammar is an enormous undertaking. Throughout this project, we leveraged AI (specifically Claude) as an active engineering partner across four key areas:
+    Building a transpiler from scratch without an official grammar is a huge undertaking. Throughout the project, we worked with AI (specifically Claude) across four practical areas:
   </p>
 
   <div class="space-y-3 my-4">
     <div class="flex items-start gap-2.5">
       <span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[11px] font-mono font-bold bg-purple-100 text-purple-800 border border-purple-200/60 mt-0.5 shrink-0">1</span>
-      <div class="text-[14.5px] text-zinc-700 leading-relaxed"><strong class="text-zinc-900">Identifying Usage Patterns:</strong> Claude helped identify various patterns of usage of complex constructs like <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">MATREAD</code> and <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">GOTO</code> across the client's 14,000-file codebase.</div>
+      <div class="text-[14.5px] text-zinc-700 leading-relaxed"><strong class="text-zinc-900">Identifying Usage Patterns:</strong> Claude helped spot real usage patterns of complex statements like <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">MATREAD</code> and <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">GOTO</code> across the client's 14,000-file codebase.</div>
     </div>
     <div class="flex items-start gap-2.5">
       <span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[11px] font-mono font-bold bg-purple-100 text-purple-800 border border-purple-200/60 mt-0.5 shrink-0">2</span>
-      <div class="text-[14.5px] text-zinc-700 leading-relaxed"><strong class="text-zinc-900">Developing Parsers on Established Foundations:</strong> It helped with the development of parsers after the foundation of the parser was built: a parser class providing methods like <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">expectIdentifier</code>, <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">expectKeyword</code>, and <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">expect*</code> to consume and validate tokens.</div>
+      <div class="text-[14.5px] text-zinc-700 leading-relaxed"><strong class="text-zinc-900">Writing Parsers on Established Foundations:</strong> Once we built the parser base helpers (<code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">expectIdentifier</code>, <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">expectKeyword</code>, and <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">expect*</code>), Claude helped write individual statement parsers on top of them.</div>
     </div>
     <div class="flex items-start gap-2.5">
       <span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[11px] font-mono font-bold bg-purple-100 text-purple-800 border border-purple-200/60 mt-0.5 shrink-0">3</span>
-      <div class="text-[14.5px] text-zinc-700 leading-relaxed"><strong class="text-zinc-900">Debugging Parser Gaps:</strong> It assisted in debugging parser gaps by analyzing failing programs and pinpointing syntax errors, until we built our own <a href="/en/blog/inside_a_transpiler_parser_tracing/" class="text-purple-700 underline font-medium hover:text-purple-900">Parser Tracing</a>.</div>
+      <div class="text-[14.5px] text-zinc-700 leading-relaxed"><strong class="text-zinc-900">Debugging Parser Gaps:</strong> When programs failed to parse, Claude helped inspect failing lines and catch syntax errors until we built our own <a href="/en/blog/inside_a_transpiler_parser_tracing/" class="text-purple-700 underline font-medium hover:text-purple-900">Parser Tracing</a>.</div>
     </div>
     <div class="flex items-start gap-2.5">
       <span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[11px] font-mono font-bold bg-purple-100 text-purple-800 border border-purple-200/60 mt-0.5 shrink-0">4</span>
-      <div class="text-[14.5px] text-zinc-700 leading-relaxed"><strong class="text-zinc-900">Explaining Legacy Functionality for Transformers:</strong> It provided explanations of legacy functionality for constructs like <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">OCONV</code>, <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">MATREAD</code>, and dynamic arrays, which helped in building the <strong>transformers</strong> (the layer which converts the Source AST to the Java Target AST).</div>
+      <div class="text-[14.5px] text-zinc-700 leading-relaxed"><strong class="text-zinc-900">Explaining Legacy Constructs for Transformers:</strong> It clarified how older statements like <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">OCONV</code>, <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">MATREAD</code>, and dynamic arrays behave at runtime while we wrote the <strong>transformers</strong> (the layer that converts the Source AST to the Java Target AST).</div>
     </div>
   </div>
 </div>
 
 ## What is this Series About?
 
-Building a transpiler that converts unstructured, dynamically typed code into structured, statically typed Java forces you to confront some of the most fascinating problems in software engineering.
+Building a transpiler that turns unstructured, dynamically typed code into clean, statically typed Java brings up some of the most interesting problems in software engineering.
 
-This series pulls back the curtain on how we designed and built this transpiler. It covers the full lifecycle: from lexing and parsing non-standard grammars, to cross-program semantic analysis, restructuring GOTOs, reconstructing lexical scopes, and establishing strict engineering hygiene at scale.
+This series walks through how we designed and built that transpiler from end to end: lexing and parsing an undocumented language, resolving types across files, rewriting `GOTO`s into structured control flow, rebuilding Java variable scopes, and keeping the codebase healthy at scale.
 
 ## The Series Roadmap
 
