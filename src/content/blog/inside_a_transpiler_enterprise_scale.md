@@ -17,7 +17,7 @@ When migrating a thirty-year-old enterprise system comprising **more than 14,000
 Before we explore how our architecture solved these challenges, we must first examine the five brutal hurdles we encountered in production.
 
 <div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600 leading-relaxed">
-  <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 7 of 7):</strong> Beginning from the 7-stage pipeline in <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Architecture</a> through <a href="/en/blog/inside_a_transpiler_eliminating_gotos/" class="underline text-zinc-800 hover:text-black">Part 3 (<code class="font-mono text-zinc-800">GOTO</code> elimination)</a> and <a href="/en/blog/inside_a_transpiler_parser_tracing/" class="underline text-zinc-800 hover:text-black">Part 6 (Parser Tracing)</a>, we now reach the final installment—where clean compiler design collides with real production messes across 14,000+ legacy files (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
+  <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 7 of 7):</strong> Beginning from the 7-stage pipeline in <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Architecture</a> through <a href="/en/blog/inside_a_transpiler_eliminating_gotos/" class="underline text-zinc-800 hover:text-black">Part 3 (<code class="font-mono text-zinc-800">GOTO</code> elimination)</a> and <a href="/en/blog/inside_a_transpiler_parser_tracing/" class="underline text-zinc-800 hover:text-black">Part 6 (Parser Tracing)</a>, we now reach the final installment, where clean compiler design collides with real production messes across 14,000+ legacy files (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
 </div>
 
 ---
@@ -184,7 +184,7 @@ Instead, every enterprise hurdle was absorbed by introducing an isolated pass, a
       </div>
       <p style="margin: 0;" class="text-[13.5px] text-zinc-600 leading-relaxed">
         <strong>The Shock:</strong> Archaic 8-character abbreviations (<code>ACCT.BAL</code>, <code>P1</code>) produce unreadable Java.<br/>
-        <strong>The Solution:</strong> <code class="text-xs bg-amber-50 text-amber-800 px-1 py-0.5 rounded">DomainRegistry</code> to rename signatures, caller sites, and all body usages.
+        <strong>The Solution:</strong> <code class="text-xs bg-amber-50 text-amber-800 px-1 py-0.5 rounded">DomainRegistry</code> to rename signatures, call sites, and all body usages.
       </p>
     </div>
   </div>
@@ -335,7 +335,7 @@ To resolve Hurdle 2 (where calls to deleted files caused compilation errors in t
 
 ### Two Paths for Missing Programs
 
-Because the target file is physically missing from disk, any caller attempting to execute `CALL OBSOLETE.SYNC` in the legacy environment would have failed at runtime. When generating Java code, the transpiler faced two distinct architectural options:
+Because the target file is physically missing from disk, any program attempting to execute `CALL OBSOLETE.SYNC` in the legacy environment would have failed at runtime. When generating Java code, the transpiler faced two distinct architectural options:
 
 1. **Option 1: Throw an exception in emitted code.** Emit an explicit runtime failure at the call site (for example, `throw new UnibasicProgramNotFoundException("CALL OBSOLETE.SYNC failed: program missing on disk");`).
 2. **Option 2: Drop the call with an in-place comment.** Transform the call statement directly into an inline Java comment documenting the omission and its documented business justification.
@@ -441,7 +441,7 @@ To solve Hurdle 3 (cryptic 1980s abbreviations producing unreadable Java), the t
 }
 ```
 
-### Synchronizing Signatures, Usages, and Callers
+### Synchronizing Signatures, Usages, and Call Sites
 
 Applying domain semantics across millions of lines of code requires synchronizing three distinct elements:
 
@@ -492,9 +492,9 @@ The resolution follows a strict priority:
 2. **`MechanicalCaseStrategy`:** If unmapped, gracefully converts the identifier to idiomatic camelCase (`TOTAL.COUNT` becomes `totalCount`).
 3. **Standard Library Protection:** Standard library functions (like `LEN(STRING)`) are preserved so a parameter named `LEN` mapped to `maximumLength` does not rename the function call `LEN(...)`.
 
-#### 3. Cross-Module Caller Sites (`CallTransformer`)
+#### 3. Cross-Module Call Sites (`CallTransformer`)
 
-Every generated Java class exposes a `public static ClassName newInstance()` factory (added by `NewInstanceMethodAppender`, the final Fact Promotion pass). When another program calls the subroutine (`CALL ACCT.BAL(MY.ACCOUNT, BALANCE, STATUS)`), `CallTransformer` queries `DomainRegistry` using the callee's file name (`ACCT.BAL`) and rewrites the call to invoke the entry method on a fresh instance via `AccountBalanceCalculator.newInstance().calculateBalance(...)`:
+Every generated Java class exposes a `public static ClassName newInstance()` factory (added by `NewInstanceMethodAppender`, the final Fact Promotion pass). When another program calls the subroutine (`CALL ACCT.BAL(MY.ACCOUNT, BALANCE, STATUS)`), `CallTransformer` queries `DomainRegistry` using the target subroutine's file name (`ACCT.BAL`) and rewrites the call to invoke the entry method on a fresh instance via `AccountBalanceCalculator.newInstance().calculateBalance(...)`:
 
 ```java
 // Generated Clean Domain Java
@@ -519,7 +519,7 @@ public class AccountBalanceCalculator {
 ```
 
 ```java
-// At the caller site, generated by CallTransformer:
+// At the call site, generated by CallTransformer:
 AccountBalanceCalculator.newInstance().calculateBalance(myAccount, balance, status);
 ```
 
@@ -679,7 +679,7 @@ Because the transpiler operates on the **Target AST**, the method body is repres
 `LongClassSplitter` coordinates this transformation in three simple steps:
 
 1. **Partitioning the Statement List:** The visitor divides the `List<Statement>` into N parts based on `topLevelParts`.
-2. **Sequential Chaining:** The public entry method retains the first slice and appends an injected call to `this.reportProcessorPart1()`. Each subsequent private part executes its slice and calls the next part in order, with external callers remaining completely unaware that execution is partitioned internally.
+2. **Sequential Chaining:** The public entry method retains the first slice and appends an injected call to `this.reportProcessorPart1()`. Each subsequent private part executes its slice and calls the next part in order, with external call sites remaining completely unaware that execution is partitioned internally.
 3. **Preserving State with `FieldCollector`:** When statements are partitioned across multiple methods, local variables declared in earlier slices would fall out of scope in later slices. Rather than passing dozens of arguments through method signatures, `FieldCollector` inspects the Target AST, identifies variables referenced across multiple parts, and promotes them to private class fields:
 
 ```java
@@ -814,9 +814,9 @@ public class InvoiceService {
 }
 ```
 
-By querying `DomainRegistry`, the analyzer resolves the module ownership for both the caller and the callee:
-* Caller `InvoiceService` belongs to module `billing`.
-* Callee `AccountBalanceCalculator` belongs to module `core`.
+By querying `DomainRegistry`, the analyzer resolves the module ownership for both sides of the call:
+* Calling class `InvoiceService` belongs to module `billing`.
+* Target subroutine `AccountBalanceCalculator` belongs to module `core`.
 * Therefore, the `billing` module requires an explicit project dependency on `:core`.
 
 #### 3. Generating `settings.gradle` and `build.gradle`
@@ -1020,7 +1020,7 @@ Because our pipeline strictly separates **Source AST** analysis (SEMA) from **Ta
 
 ## When *Not* to Build a Deterministic Transpiler
 
-Before reaching the epilogue, one honest architectural caveat is worth stating: **you should not build a two-AST, 33-pass deterministic transpiler for every migration**. Building a full lexer, empirical grammar, target runtime, stub generator, and control-flow restructuring engine carries heavy upfront engineering cost. That investment paid off here because we faced over **14,000 legacy files**, no public formal grammar, and a hard requirement for reproducible, byte-identical output with strict runtime parity—where a pure LLM rewrite or ad-hoc regex script would drift silently across millions of lines. If you are migrating 150 well-isolated scripts, retiring functionality outright, or intentionally redesigning a product from scratch around new domain models, an AI-assisted rewrite backed by strong behavioral tests—or simply retiring the code—is usually far faster and cheaper than building a compiler.
+Before reaching the epilogue, one honest architectural caveat is worth stating: **you should not build a two-AST, 33-pass deterministic transpiler for every migration**. Building a full lexer, empirical grammar, target runtime, stub generator, and control-flow restructuring engine carries heavy upfront engineering cost. That investment paid off here because we faced over **14,000 legacy files**, no public formal grammar, and a hard requirement for reproducible, byte-identical output with strict runtime parity, where a pure LLM rewrite or ad-hoc regex script would drift silently across millions of lines. If you are migrating 150 well-isolated scripts, retiring functionality outright, or intentionally redesigning a product from scratch around new domain models, an AI-assisted rewrite backed by strong behavioral tests, or simply retiring the code, is usually far faster and cheaper than building a compiler.
 
 ---
 
@@ -1028,7 +1028,7 @@ Before reaching the epilogue, one honest architectural caveat is worth stating: 
 
 This concludes our seven-part journey into building an industrial-grade transpiler:
 
-1. **[Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/):** The seven-stage pipeline converting legacy MultiValue UniBasic to idiomatic Java 21.
+1. **[Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/):** The seven-stage pipeline converting legacy MultiValue UniBasic to idiomatic Java 17.
 2. **[Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/):** Traversing and reshaping syntax trees across language boundaries using immutable trees, SEMA, and Fact Promotion.
 3. **[Handling the Unhandleable: Eliminating GOTOs](/en/blog/inside_a_transpiler_eliminating_gotos/):** Converting unstructured procedural jump patterns into structured loops, continues, labelled breaks, calls, and isolated state machines.
 4. **[Foundations of an Industrial Transpiler](/en/blog/inside_a_transpiler_foundations/):** Engineering discipline, dumb emitters, and decoupled target runtimes.

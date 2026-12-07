@@ -121,7 +121,7 @@ So we chose a different path. We finalized **distinct Java shapes** matched to e
 * A label jumping to itself becomes a `while (true)` loop with `continue;`.
 * A `GOTO` to the end of a loop becomes a Java `continue;`.
 * A forward skip inside a loop becomes a Java labelled block (`blockName: { ... break blockName; }`).
-* When a loop calls a helper label that uses `GOTO` to jump back into that calling loop, Java does not let the helper method run `continue;` on its caller's loop. Instead, the helper throws a lightweight `UnibasicLoopLeave` signal (with no stack trace) so the calling loop catches it and runs `continue;` (`try { helper(); } catch (UnibasicLoopLeave e) { continue; }`).
+* When a loop calls a helper label that uses `GOTO` to jump back into that calling loop, Java does not let the helper method run `continue;` on the enclosing loop. Instead, the helper throws a lightweight `UnibasicLoopLeave` signal (with no stack trace) so the calling loop catches it and runs `continue;` (`try { helper(); } catch (UnibasicLoopLeave e) { continue; }`).
 * A one-way `GOTO` to another label becomes a private method call followed by `return;`.
 * Labels that jump back and forth in cycles (and *only* those cycles) become **small, isolated state machines** (a scoped `while (true)` loop driven by a state variable that calls each label in the cycle until it finishes).
 
@@ -415,7 +415,7 @@ public final class SelfGotoLoopRewriter implements RecursiveStatementRewriteVisi
 
 Why check `ReachesEnd.of(loopBody)` before adding `Statement.Exit.INSTANCE`? Because if the label already ends with `RETURN`, appending `break;` at the bottom of the loop produces a Java `unreachable statement` build error. Checking reachability keeps normal fall-through exits working without breaking methods that always `return`.
 
-And remember, **`SelfGotoLoopRewriter` is one of the simplest passes in `GotoAnalyser`**. Later passes—such as handling jumps straight into the middle of a `FOR` loop (`GotoIntoLoopRewriter`) or catching jumps that escape back into an enclosing loop (`GotoToCallingLoopRewriter`)—do much heavier work on top of these same AST visitor building blocks.
+And remember, **`SelfGotoLoopRewriter` is one of the simplest passes in `GotoAnalyser`**. Later passes, such as handling jumps straight into the middle of a `FOR` loop (`GotoIntoLoopRewriter`) or catching jumps that escape back into an enclosing loop (`GotoToCallingLoopRewriter`), do much heavier work on top of these same AST visitor building blocks.
 
 ---
 

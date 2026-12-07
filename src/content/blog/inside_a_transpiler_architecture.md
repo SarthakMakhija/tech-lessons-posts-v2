@@ -1,7 +1,7 @@
 ---
 author: "Sarthak Makhija"
 title: "Inside a Transpiler (Part 1): Transpiler Architecture"
-description: "A tour of the 7-stage transpilation pipeline that converts 14,000+ files of legacy UniBasic into structured, compilable Java 21."
+description: "A tour of the 7-stage transpilation pipeline that converts 14,000+ files of legacy UniBasic into structured, compilable Java 17."
 pubDate: 2026-11-23
 weight: 1
 tags: ["Compilers", "Transpiler", "Architecture", "Parser", "AST", "Java"]
@@ -9,7 +9,7 @@ draft: false
 caption: "Inside a Transpiler (Part 1): Transpiler Architecture"
 ---
 
-In the [introduction to this series](/en/blog/inside_a_transpiler_introduction/), we introduced our modernization challenge: migrating an enterprise mission-critical codebase spanning **more than 14,000 legacy UniBasic programs** to **Java 21**.
+In the [introduction to this series](/en/blog/inside_a_transpiler_introduction/), we introduced our modernization challenge: migrating an enterprise mission-critical codebase spanning **more than 14,000 legacy UniBasic programs** to **Java 17**.
 
 When developers first approach legacy modernization, it is tempting to view a transpiler as an elaborate text-substitution engine. You might imagine reading a line of source code, matching keywords with regex or basic string patterns, and writing out equivalent Java syntax:
 
@@ -29,7 +29,7 @@ UnibasicTerminalRuntime.println(UnibasicValue.from("CUSTOMER NAME: ").concat(thi
 
 In an industrial codebase, the text-substitution illusion vanishes within the first five minutes. 
 
-UniBasic programs do not look like clean, linear scripts. They are procedural programs filled with universal pass-by-reference subroutine calls, untyped variables that fluidly coerce between numbers and strings, multi-value dynamic arrays (`@FM`, `@VM`, `@SM`), global shared memory segments (`COMMON` blocks), and arbitrary jumps (`GOTO`, `GOSUB`, `ON GOTO`). 
+UniBasic programs do not look like clean, linear scripts. They are procedural programs filled with pass-by-reference subroutine calls, untyped variables that fluidly coerce between numbers and strings, multi-value dynamic arrays (`@AM`, `@VM`), global shared memory segments (`COMMON` blocks), and arbitrary jumps (`GOTO`, `GOSUB`, `ON GOTO`). 
 
 Trying to convert these constructs directly from source text to Java strings in a single leap leads to unmaintainable complexity. The moment you encounter an unstructured jump into the middle of a loop, or a variable mutated inside an external subroutine that must become a class-level instance field in Java, a naive script completely breaks down.
 
@@ -711,7 +711,7 @@ With the Source AST constructed, execution moves to the fourth stage: **Semantic
 The parser's responsibility is purely syntactic: it builds an Abstract Syntax Tree that faithfully reflects the legacy code as written. But raw syntax alone is insufficient for translation. UniBasic code contains decades of historical idioms and legacy quirks:
 * **Calls to Missing Programs:** Subroutines were retired years ago. In UniBasic, calling an absent subroutine only fails at runtime if execution reaches that specific branch. In Java, however, referencing a non-existent class causes a compile-time failure that blocks the entire generated application from building.
 * **Inline Conditional Expressions:** Assignments whose values are IF expressions (`ROW.TAG = IF c THEN a ELSE b`) have no direct assignment equivalent in Java.
-* **Redundant Array Declarations:** Shared include files often define `DIM` statements to size arrays. When such an include is inlined into a subroutine that already receives that array as a `MAT` parameter from its caller, retaining the `DIM` would cause Java to emit a fresh array allocation (`array = new UnibasicValue[n]`), silently overwriting and destroying the caller's data.
+* **Redundant Array Declarations:** Shared include files often define `DIM` statements to size arrays. When such an include is inlined into a subroutine that already receives that array as a `MAT` parameter, retaining the `DIM` would cause Java to emit a fresh array allocation (`array = new UnibasicValue[n]`), silently overwriting and destroying the calling program's data.
 * **Global Shared Memory (`COMMON`):** Static global variables must be routed through session runtime calls.
 * **Arity Mismatches:** Subroutines called with varying argument counts across thousands of legacy call sites must be reconciled.
 
@@ -876,7 +876,7 @@ When the transpiler traverses statements, each element is held as an abstract `S
 
 To avoid this, `accept` and `visit` collaborate through a clean two-step handshake:
 
-1. **The caller asks the node to introduce itself:** The traversal calls `statement.accept(visitor)`. Java polymorphically dispatches this call to the concrete record instance (for example, `Statement.Call`).
+1. **The traversal asks the node to introduce itself:** The traversal calls `statement.accept(visitor)`. Java polymorphically dispatches this call to the concrete record instance (for example, `Statement.Call`).
 2. **The node introduces itself back to the visitor:** Inside `Statement.Call`, the node calls `visitor.visit(this)`:
    ```java
    @Override
@@ -1050,7 +1050,7 @@ In a hybrid AST, individual nodes are forced to accommodate both worlds simultan
 In our architecture, the boundary between the source language and the target language is absolute:
 
 * **Source AST (`source.ast`):** Models legacy UniBasic grammar and semantics exclusively (`Statement.If`, `Statement.MatRead`, `Statement.GoSub`, `Expression.FieldAccess`). It contains zero references to Java, classes, visibility modifiers, or JVM types.
-* **Target AST (`target.ast`):** Models the syntax and structure of modern Java 21 (`Statement.Class`, `Statement.Method`, `Statement.LocalDeclaration`, `Statement.TryCatch`). It contains zero knowledge of UniBasic keywords or runtime quirks.
+* **Target AST (`target.ast`):** Models the syntax and structure of modern Java 17 (`Statement.Class`, `Statement.Method`, `Statement.LocalDeclaration`, `Statement.TryCatch`). It contains zero knowledge of UniBasic keywords or runtime quirks.
 * **Transformer Layer (`transformer`):** The dedicated translation bridge. Specialized transformers take analyzed Source AST nodes as input and emit clean Target AST nodes as output.
 
 This strict separation delivers three foundational advantages:
@@ -1061,7 +1061,7 @@ This strict separation delivers three foundational advantages:
 
 ---
 
-### 2. The Target AST: Modeling Java 21 Directly
+### 2. The Target AST: Modeling Java 17 Directly
 
 The root of the Target AST is `JavaProgram`:
 
@@ -1610,7 +1610,7 @@ Notice how `PrivateMethodRenamer` operates as a pure Target AST visitor:
 * **Target AST vs. Source AST Visitors:** Note that this is `com.unibasictojava.transpiler.fact.RecursiveStatementRewriteVisitor`, the Java AST counterpart of `source.ast.RecursiveStatementRewriteVisitor`. While the source visitor traverses UniBasic statements (`MATREAD`, `EQUATE`, `GOSUB`), this target visitor traverses Java statements (`Statement.If`, `Statement.Loop`, `Statement.TryCatch`, `Statement.Call.Private`).
 * **Zero Traversal Boilerplate:** `PrivateMethodRenamer` does not need to write visitor methods for `Statement.If`, `Statement.Loop`, `Statement.For`, or `Statement.TryCatch`. The base `RecursiveStatementRewriteVisitor` handles recursive traversal through compound statement bodies automatically.
 * **Targeted Dispatch:** The visitor overrides only the exact AST node it cares about: `visit(Statement.Call.Private)`. When it encounters a private call targeting `oldName`, it returns a new `Statement.Call.Private(newName)`. All other statement types pass through untouched.
-* **Declaration Renaming:** When visiting method declarations, it checks whether the method is `PRIVATE` and matches `oldName`, renaming the declaration to `routineSumWidgets`. The public `sumWidgets()` method retains its original name and signature, ensuring external callers remain completely unaffected.
+* **Declaration Renaming:** When visiting method declarations, it checks whether the method is `PRIVATE` and matches `oldName`, renaming the declaration to `routineSumWidgets`. The public `sumWidgets()` method retains its original name and signature, ensuring external call sites remain completely unaffected.
 
 This architectural symmetry proves that whether analyzing legacy UniBasic constructs or adapting modern Java constructs, :h[**our transpiler relies on the same decoupled visitor patterns across both source and target domains**].
 

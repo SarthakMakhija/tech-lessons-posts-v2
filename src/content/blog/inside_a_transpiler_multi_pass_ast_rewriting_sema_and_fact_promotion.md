@@ -9,7 +9,7 @@ draft: false
 caption: "Inside a Transpiler (Part 2): Multi-Pass AST Rewriting: SEMA and Fact Promotion"
 ---
 
-In [Part 1: Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/), we toured the seven-stage transpilation pipeline that converts legacy UniBasic code into structured Java 21. We saw that transforming an archaic, dynamically typed procedural language into clean, statically typed object-oriented code requires far more than parsing and string templating.
+In [Part 1: Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/), we toured the seven-stage transpilation pipeline that converts legacy UniBasic code into structured Java 17. We saw that transforming an archaic, dynamically typed procedural language into clean, statically typed object-oriented code requires far more than parsing and string templating.
 
 The actual intelligence of the transpiler lives in its **multi-pass AST rewriting engine**. 
 
@@ -21,15 +21,15 @@ All of that structural transformation happens across two distinct multi-pass rew
 1. **Semantic Analysis (SEMA)** on the **Source AST** (running 17 ordered passes).
 2. **Fact Promotion** on the **Target AST** (running 16 ordered passes).
 
-In this article, we will examine how our Abstract Syntax Tree is modeled in Java 21, the architectural trade-offs behind heap-allocated immutable nodes versus cache-aligned contiguous buffers, why strict domain boundaries separate SEMA from Fact Promotion, and how micro-rewriters solve real-world language impedance mismatches through concrete examples.
+In this article, we will examine how our Abstract Syntax Tree is modeled in modern Java, the architectural trade-offs behind heap-allocated immutable nodes versus cache-aligned contiguous buffers, why strict domain boundaries separate SEMA from Fact Promotion, and how micro-rewriters solve real-world language impedance mismatches through concrete examples.
 
 <div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600 leading-relaxed">
-  <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 2 of 7):</strong> In <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Transpiler Architecture</a>, we toured the 7-stage pipeline from extensionless file discovery and Pratt parsing to dumb code emission. This installment zooms into the two multi-pass rewrite stages—<strong>SEMA</strong> and <strong>Fact Promotion</strong>—that bridge UniBasic semantics and Java 21 rules (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
+  <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 2 of 7):</strong> In <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Transpiler Architecture</a>, we toured the 7-stage pipeline from extensionless file discovery and Pratt parsing to dumb code emission. This installment zooms into the two multi-pass rewrite stages, <strong>SEMA</strong> and <strong>Fact Promotion</strong>, that bridge UniBasic semantics and Java 17 rules (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
 </div>
 
 ---
 
-## Modeling the Abstract Syntax Tree in Java 21
+## Modeling the Abstract Syntax Tree in Modern Java
 
 Modern Java provides language features that make writing an industrial transpiler remarkably clean: **sealed interfaces**, **records**, and **pattern matching**.
 
@@ -272,7 +272,7 @@ Because they operate in entirely different linguistic universes.
         <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">16 Fact Passes</span>
       </div>
       <div class="text-[16px] font-bold text-zinc-900 mb-1">Target Language Domain</div>
-      <div class="text-xs text-zinc-500 mb-4 font-sans">Understands Java 21 &amp; JVM rules; zero legacy concepts.</div>
+      <div class="text-xs text-zinc-500 mb-4 font-sans">Understands Java 17 &amp; JVM rules; zero legacy concepts.</div>
       <div class="space-y-1.5 font-mono text-xs text-zinc-700 bg-zinc-50 p-3 rounded-lg border border-zinc-200/70">
         <div class="flex items-center gap-1.5">
           <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
@@ -319,7 +319,7 @@ Once the Transformer converts the Source AST into a raw Java AST, that raw Java 
 * **Instance Field Promotion:** Variables accessed across multiple internal subroutines or labels must become class-level instance fields rather than local variables.
 * **Bytecode Limit Splitting (`LongClassSplitter`):** The JVM enforces a hard limit of 65,535 bytes of bytecode per method. Massive legacy subroutines with thousands of lines are analyzed and partitioned into chained private methods.
 * **Method Collision Renaming:** In UniBasic, a local subroutine can share the exact same name as the enclosing program. In Java, a method cannot collide with constructor conventions or class wrappers.
-* **Parameter Mutation Rewriting:** Converts parameter assignments (`param = value`) into `param.set(value)` so that changes made inside a subroutine remain visible to the caller in Java.
+* **Parameter Mutation Rewriting:** Converts parameter assignments (`param = value`) into `param.set(value)` so that changes made inside a subroutine remain visible to the calling program in Java.
 
 Fact Promotion knows *everything* about Java and the JVM, and *zero* about UniBasic syntax.
 
@@ -375,14 +375,14 @@ While our target runtime provides an impedance-matching boxed type (`UnibasicVal
 * **Dimensioned Arrays:** A multi-element array (declared via `DIM`) maps to an array structure (`UnibasicValue[]`), not a single value box.
 * **Command Results:** The output of an `EXECUTE CAPTURING` clause requires a specialized execution result type.
 
-If a generated Java method signature expects an array (`UnibasicValue[]`) but the caller passes a single boxed `UnibasicValue`, the Java compiler rejects the code with a compilation error. The transpiler cannot guess: it must bind and stamp the exact type onto every AST identifier.
+If a generated Java method signature expects an array (`UnibasicValue[]`) but a calling program passes a single boxed `UnibasicValue`, the Java compiler rejects the code with a compilation error. The transpiler cannot guess: it must bind and stamp the exact type onto every AST identifier.
 
 ### Why SEMA Analyzes All Programs Together
 Most transpilation stages, such as lexing and parsing, process individual files in isolation. However, **SEMA is the stage where all 14,000 programs must be analyzed together as a whole-program compilation unit**.
 
 Why can a program not be semantically analyzed in isolation? Because UniBasic programs constantly invoke external subroutines located in other files across the repository (`CALL SUBR(A, B, C)`). 
 
-To ensure clean Java compilation across the entire system, SEMA must resolve whole-program type information: flowing type facts across subroutine call boundaries until every caller and callee agree on variable types.
+To ensure clean Java compilation across the entire system, SEMA must resolve whole-program type information: flowing type facts across subroutine call boundaries until every call site and target subroutine agree on variable types.
 
 ### Construct-Driven Type Binding and the Per-Program Symbol Table
 In our transpiler, type binding starts mechanically. While general variables lack declarations, certain UniBasic constructs explicitly introduce non-default types:
@@ -569,7 +569,7 @@ application {
 }
 ```
 
-When running on Java 21 with the G1 garbage collector, `-XX:+UseStringDeduplication` operates in the background during garbage collection pauses. It identifies distinct `String` objects that contain identical character sequences and modifies their internal `byte[]` references to point to a single shared byte array. This transparently eliminates megabytes of redundant character data across long-running transpilation batches without requiring any manual interning logic in the parser.
+When running on the JVM with the G1 garbage collector, `-XX:+UseStringDeduplication` operates in the background during garbage collection pauses. It identifies distinct `String` objects that contain identical character sequences and modifies their internal `byte[]` references to point to a single shared byte array. This transparently eliminates megabytes of redundant character data across long-running transpilation batches without requiring any manual interning logic in the parser.
 
 ### 3. Releasing Memory Eagerly via Single-Pass Consumption (`TranspileableSources`)
 A common pitfall in batch pipelines is retaining input data in memory long after it has served its purpose. 
@@ -600,7 +600,7 @@ public final class TranspileableSources implements Iterator<SourceFile> {
 
 By calling `files.remove()` inside `next()`, the reference to each file's inlined source string is severed the moment the file is handed to the parser. Once parsing finishes and produces the initial AST, the raw text becomes immediately eligible for garbage collection rather than remaining reachable until the entire repository finishes transpiling.
 
-With SEMA's Source AST enriched and whole-repository heap usage kept predictable, the Transformer converts those structured nodes into Java AST records—where the second half of our rewrite engine takes over.
+With SEMA's Source AST enriched and whole-repository heap usage kept predictable, the Transformer converts those structured nodes into Java AST records, where the second half of our rewrite engine takes over.
 
 ---
 
@@ -608,10 +608,10 @@ With SEMA's Source AST enriched and whole-repository heap usage kept predictable
 
 Now let us examine the other side of the bridge: Fact Promotion on the Target AST.
 
-In UniBasic, subroutines do not return values through a return statement. Instead, they pass results back to the caller by modifying their input parameters. Because UniBasic parameters are passed by reference, caller and callee share the exact same variable:
+In UniBasic, subroutines do not return values through a return statement. Instead, they pass results back by modifying their input parameters. Because UniBasic parameters are passed by reference, the calling program and the target subroutine share the exact same variable:
 
 ```basic
-* Caller program
+* Calling program
 CUSTOMER = ""
 CALL LOAD.CUSTOMER(CUSTOMER)
 * CUSTOMER now holds the loaded record!
@@ -635,17 +635,17 @@ public void loadCustomer(UnibasicValue customerRecord) {
 }
 ```
 
-The caller never observes the mutation:
+The calling code never observes the mutation:
 
 ```java
-// Caller code
+// Calling code
 var customer = UnibasicValue.empty();
 LoadCustomer.newInstance().loadCustomer(customer);
 
 // customer is STILL empty!
 ```
 
-Assigning `customerRecord = readResult` only changes where the local variable `customerRecord` points inside `loadCustomer`. The caller's variable `customer` continues pointing to the original empty object. The newly loaded record is lost the moment the method returns.
+Assigning `customerRecord = readResult` only changes where the local variable `customerRecord` points inside `loadCustomer`. The original `customer` variable in the calling code continues pointing to the empty object. The newly loaded record is lost the moment the method returns.
 
 To preserve UniBasic's pass-by-reference behavior in Java, the subroutine must not reassign the parameter reference. Instead, it must mutate the shared container object in place:
 
@@ -653,7 +653,7 @@ To preserve UniBasic's pass-by-reference behavior in Java, the subroutine must n
 customerRecord.set(readResult);
 ```
 
-Because both `customer` in the caller and `customerRecord` in the method point to the exact same `UnibasicValue` instance on the heap, calling `.set()` updates the data inside that shared container. When `loadCustomer` returns, the caller inspects `customer` and observes the updated record.
+Because both `customer` in the calling method and `customerRecord` inside `loadCustomer` point to the exact same `UnibasicValue` instance on the heap, calling `.set()` updates the data inside that shared container. When `loadCustomer` returns, inspecting `customer` reveals the updated record.
 
 ### Representing Assignments in the Target AST: `Statement.Assignment`
 
@@ -759,7 +759,7 @@ customerRecord.set(readResult);
       <div class="bg-zinc-900 text-zinc-100 p-3 rounded-lg font-mono text-xs overflow-x-auto">
         <div class="text-zinc-500 text-[11px] mb-1">// Rebinds local variable only</div>
         <div><span class="text-rose-400">customerRecord</span> = readResult;</div>
-        <div class="text-rose-300 text-[11px] mt-2 font-sans font-medium">Fails pass-by-reference: caller sees no change</div>
+        <div class="text-rose-300 text-[11px] mt-2 font-sans font-medium">Fails pass-by-reference: calling code sees no change</div>
       </div>
     </div>
     <div class="p-4 rounded-xl border border-emerald-200/80 bg-white shadow-xs">
@@ -770,7 +770,7 @@ customerRecord.set(readResult);
       <div class="bg-zinc-900 text-zinc-100 p-3 rounded-lg font-mono text-xs overflow-x-auto">
         <div class="text-zinc-500 text-[11px] mb-1">// Mutates shared heap container</div>
         <div><span class="text-emerald-400">customerRecord</span>.<span class="text-sky-300 font-semibold">set</span>(readResult);</div>
-        <div class="text-emerald-300 text-[11px] mt-2 font-sans font-medium">Preserves pass-by-reference: caller observes update</div>
+        <div class="text-emerald-300 text-[11px] mt-2 font-sans font-medium">Preserves pass-by-reference: calling code observes update</div>
       </div>
     </div>
   </div>

@@ -1,7 +1,7 @@
 ---
 author: "Sarthak Makhija"
 title: "Inside a Transpiler: Introduction"
-description: "Modernizing 14,000+ legacy UniBasic files into structured Java 21 without an official grammar, and the 7-part roadmap for this series."
+description: "Modernizing 14,000+ legacy UniBasic files into structured Java 17 without an official grammar, and the 7-part roadmap for this series."
 pubDate: "2026-11-22"
 weight: 0
 tags: ["Compilers", "Transpiler", "Java", "UniBasic", "Legacy code"]
@@ -11,15 +11,15 @@ caption: "Inside a Transpiler: Introduction"
 
 Enterprise software modernization often hits an unavoidable reality: millions of lines of mission-critical business logic locked inside legacy programming languages. Rewriting such systems by hand is prohibitively expensive, error-prone, and can take years to reach parity.
 
-We recently undertook the challenge of modernizing an enterprise system written in **[UniBasic](https://www.unibasic.com/)**, migrating it entirely to **Java 21**.
+We recently undertook the challenge of modernizing an enterprise system written in **[UniBasic](https://www.unibasic.com/)**, migrating it entirely to **Java 17**.
 
 ## What is UniBasic?
 
 UniBasic is a procedural, dynamically typed programming language used primarily with database systems like Rocket UniData and UniVerse. Designed for data-intensive business applications, it operates under very different principles than modern object-oriented or statically typed languages:
 
 * **Dynamic Typing & String-Number Duality:** Variables have no static type declarations. A variable holding `"42"` can participate in arithmetic, string concatenation, or boolean comparisons without explicit conversion.
-* **Dynamic Multi-Value Arrays:** Rather than using formal object structures or relational tables, UniBasic encodes hierarchical records into continuous strings delimited by system marks: Field Marks (`@FM`), Value Marks (`@VM`), and Subvalue Marks (`@SM`), forming a dynamic 3-dimensional data structure.
-* **Universal Pass-by-Reference:** Every argument passed to a subroutine (`CALL`) is passed by reference. Callee mutations immediately reflect in the caller's variables.
+* **Dynamic Multi-Value Arrays:** Rather than using formal object structures or relational tables, UniBasic encodes hierarchical records into continuous strings delimited by system marks such as Attribute Marks (`@AM`) and Value Marks (`@VM`), forming dynamic nested data structures.
+* **Pass-by-Reference by Default:** Variable arguments passed to a subroutine (`CALL`) are passed by reference. Changes made inside the subroutine immediately update the calling program's variables.
 * **Global Shared State via COMMON:** Subroutines share state across separate files through named or unnamed `COMMON` memory blocks, functioning like shared global heap segments.
 * **Unstructured Control Flow:** Execution relies heavily on `GOTO`, `GOSUB`, and labels. Labels can be placed anywhere: even inside the body of an `IF` block or inside a loop. Code can jump directly into a nested conditional branch from elsewhere, bypassing the `IF` condition entirely.
 
@@ -41,16 +41,16 @@ RETURN
 ```
 
 1. **Dynamic typing:** Variables require no declaration or type annotations. `TOTAL` starts life as a string `"0"`.
-2. **Dynamic multi-value arrays:** `RECORD<1, 2>` accesses field 1, value 2 in a delimited string record.
-3. **Universal pass-by-reference:** `CALL` invokes an external subroutine; both `TOTAL` and `RECORD` are passed by reference and can be mutated by the callee.
-4. **Shared local state:** `GOSUB` jumps to a local label. It does not create a new stack frame: caller and label share the exact same variable scope.
+2. **Dynamic multi-value arrays:** `RECORD` is stored as a single flat string where attributes are separated by `@AM` and nested entries within an attribute are separated by `@VM`. `RECORD<1, 2> = "ITEM-42"` writes to the 2nd entry inside the 1st attribute, inserting missing delimiters if needed.
+3. **Pass-by-reference by default:** `CALL` invokes an external subroutine; both `TOTAL` and `RECORD` are passed by reference and can be updated inside `PROCESS.ITEM`.
+4. **Shared local state:** `GOSUB` jumps to a local label. It does not create a new stack frame: the main routine and the target label share the exact same variable scope.
 5. **Labels as jump targets:** `PRINT.TOTAL:` is not a function with its own scope; it is merely an address marker in the program.
 6. **String-number coercion:** The string `"0"` is implicitly coerced to a number to perform addition.
 
 <div class="not-prose my-6 rounded-xl border border-sky-200 bg-sky-50/50 p-5 font-sans">
-  <div class="text-xs font-mono font-bold uppercase tracking-wider text-sky-700 mb-1.5">Syntax Note: Dynamic Fields (&lt;...&gt;) vs. Dimensioned Arrays ((...))</div>
+  <div class="text-xs font-mono font-bold uppercase tracking-wider text-sky-700 mb-1.5">Syntax Note: Dynamic Attributes (&lt;...&gt;) vs. Arrays ((...))</div>
   <p class="text-[14.5px] text-zinc-700 leading-relaxed m-0">
-    In UniBasic, angle brackets (<code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">RECORD&lt;1, 2&gt;</code>) slice fields, values, and subvalues inside a delimiter-separated string, whereas <code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">DIM SCORES(10)</code> and <code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">SCORES(1)</code> declare and index a fixed-size array (<code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">UnibasicValue[]</code>). Because <code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">SCORES(1)</code> looks syntactically identical to a function call, separating dimensioned array lookups from calls is one of Semantic Analysis's first jobs.
+    In UniBasic, angle brackets (<code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">RECORD&lt;1, 2&gt;</code>) index into a delimiter-separated string, whereas parentheses (<code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">DIM SCORES(10)</code> and <code class="font-mono text-xs bg-white px-1 py-0.5 rounded border border-sky-200">SCORES(1)</code>) declare and index a fixed-size 1-based array, sharing the exact same syntax as a function call.
   </p>
 </div>
 
@@ -180,7 +180,7 @@ For example, a construct like `MATREAD` can appear with various combinations of 
   <div class="space-y-3 my-4">
     <div class="flex items-start gap-2.5">
       <span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[11px] font-mono font-bold bg-purple-100 text-purple-800 border border-purple-200/60 mt-0.5 shrink-0">1</span>
-      <div class="text-[14.5px] text-zinc-700 leading-relaxed"><strong class="text-zinc-900">Identifying Usage Patterns:</strong> Claude helped identify various patterns of usage of complex constructs like <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">MATREAD</code> across the client's 14,000-file codebase.</div>
+      <div class="text-[14.5px] text-zinc-700 leading-relaxed"><strong class="text-zinc-900">Identifying Usage Patterns:</strong> Claude helped identify various patterns of usage of complex constructs like <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">MATREAD</code> and <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">GOTO</code> across the client's 14,000-file codebase.</div>
     </div>
     <div class="flex items-start gap-2.5">
       <span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[11px] font-mono font-bold bg-purple-100 text-purple-800 border border-purple-200/60 mt-0.5 shrink-0">2</span>
@@ -207,12 +207,12 @@ This series pulls back the curtain on how we designed and built this transpiler.
 
 Here is what is planned for this series:
 
-1. **[Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/):** A tour of the 7-stage transpilation pipeline that converts legacy UniBasic into structured Java 21: from filesystem discovery and Pratt parsing to cross-program semantic analysis, AST transformation with composable transformer rules, and template emission.
-2. **[Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/):** Traversing and rewriting syntax trees across whole-program compilation units using recursive statement rewriters, per-program symbol tables, cross-program type binding and propagation, lexical scope reconstruction, and enterprise heap optimization.
-3. **[Handling the Unhandleable: Eliminating GOTOs](/en/blog/inside_a_transpiler_eliminating_gotos/):** Transforming tangled, arbitrary procedural jump patterns into structured loops, continues, breaks, and state machines across 14 AST restructuring passes.
-4. **[Foundations of an Industrial Transpiler](/en/blog/inside_a_transpiler_foundations/):** The core architectural pillars that prevent a large-scale transpiler from collapsing under complexity: two-tier AST decoupling (`source.ast` vs `target.ast`), the dumb emitter philosophy, candidate decoupling, and multi-pass micro-rewriters.
-5. **[The Target Runtime for Transpiled Code](/en/blog/inside_a_transpiler_target_runtime/):** Why generated code requires a dedicated target runtime to emulate legacy dynamic semantics: dynamic string-number duality (`UnibasicValue`), multi-value dynamic arrays, pass-by-reference cells, and candidate decoupling for contract-first stub generation.
-6. **[Observability in Transpilers: Parser Tracing](/en/blog/inside_a_transpiler_parser_tracing/):** Demystifying parser failures in complex, undocumented grammars by treating syntax trees like distributed tracing spans, with nested span hierarchies and deterministic diagnostic reporting.
-7. **[Transpiling at Enterprise Scale](/en/blog/inside_a_transpiler_enterprise_scale/):** How our clean transpiler architecture absorbed messy enterprise realities across 14,000 files: handling extensionless filesystems, ghost dependencies, domain-driven identifier preservation, overcoming JVM 64 KB bytecode ceilings with `LongClassSplitter`, and scaffolding multi-module Gradle builds.
+1. **[Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/):** A walkthrough of the 7-stage pipeline that turns UniBasic into Java 17, from resolving extensionless sources and inlining includes through parsing, semantic analysis, AST transformation, and Java code emission.
+2. **[Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/):** Rewriting immutable syntax trees in small, ordered passes, resolving types across subroutines, fixing Java scopes, and keeping JVM heap usage under control.
+3. **[Handling the Unhandleable: Eliminating GOTOs](/en/blog/inside_a_transpiler_eliminating_gotos/):** Turning tangled `GOTO` jumps into structured Java `while` loops, `continue`s, labelled `break`s, method calls, and small state machines across 14 passes.
+4. **[Foundations of an Industrial Transpiler](/en/blog/inside_a_transpiler_foundations/):** The core habits that stop a large transpiler from collapsing: separating UniBasic and Java syntax trees, keeping emitters simple, verifying runtime contracts, and enforcing strict code hygiene.
+5. **[The Target Runtime for Transpiled Code](/en/blog/inside_a_transpiler_target_runtime/):** Why generated Java needs a supporting runtime library, handling string-number values (`UnibasicValue`), delimited records, pass-by-reference updates, and auto-generated runtime stubs.
+6. **[Observability in Transpilers: Parser Tracing](/en/blog/inside_a_transpiler_parser_tracing/):** Pinpointing parser failures in seconds by recording each statement parser as a nested trace span instead of guessing from Java stack traces.
+7. **[Transpiling at Enterprise Scale](/en/blog/inside_a_transpiler_enterprise_scale/):** Handling real production messes across 14,000+ files: filtering non-code files, handling missing call targets, renaming cryptic 1980s identifiers, splitting huge routines below the JVM 64 KB method limit, and generating Gradle modules.
 
 Let's start with Part 1: [Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/).

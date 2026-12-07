@@ -10,7 +10,7 @@ comingSoon: true
 caption: "Inside a Transpiler (Part 4): Foundations of an Industrial Transpiler"
 ---
 
-In the [introduction to this series](/en/blog/inside_a_transpiler_introduction/) and [Part 1: Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/), we outlined our mission: building an industrial-grade transpiler to migrate an enterprise codebase of **over 14,000 legacy UniBasic files** to Java 21.
+In the [introduction to this series](/en/blog/inside_a_transpiler_introduction/) and [Part 1: Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/), we outlined our mission: building an industrial-grade transpiler to migrate an enterprise codebase of **over 14,000 legacy UniBasic files** to Java 17.
 
 <div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600 leading-relaxed">
   <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 4 of 7):</strong> After walking through the 7-stage pipeline in <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Architecture</a>, multi-pass SEMA and Fact Promotion in <a href="/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/" class="underline text-zinc-800 hover:text-black">Part 2</a>, and structured <code class="font-mono text-zinc-800">GOTO</code> elimination in <a href="/en/blog/inside_a_transpiler_eliminating_gotos/" class="underline text-zinc-800 hover:text-black">Part 3</a>, this installment steps back to examine the five engineering principles keeping the transpiler maintainable at 14,000-file scale (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
@@ -55,7 +55,7 @@ RETURN
 
 Suddenly, naive one-to-one string emission completely falls apart:
 
-* **Scope Mismatch:** In UniBasic, `ADD.SCORE` is just an address label sharing the caller's variable scope. In Java, it must become a private method (`addScore()`). Because both the main routine and this method read and mutate `TOTAL`, `TOTAL` cannot be a local variable (`var total = 0;`). It must be promoted to a class-level instance field (`this.total`).
+* **Scope Mismatch:** In UniBasic, `ADD.SCORE` is just an address label sharing the main routine's variable scope. In Java, it must become a private method (`addScore()`). Because both the main routine and this method read and mutate `TOTAL`, `TOTAL` cannot be a local variable (`var total = 0;`). It must be promoted to a class-level instance field (`this.total`).
 * **Lexical Scope Traps:** If a variable is first assigned inside a loop or conditional block, declaring it with `var` inside that block traps it inside Java's curly braces, making it inaccessible after the block ends.
 * **Array Semantics:** UniBasic arrays are 1-indexed, dynamically sized structures, not native 0-indexed Java arrays.
 
@@ -269,7 +269,7 @@ In our architecture, the boundary between the source language and target languag
       <span class="font-mono text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-100">target.ast</span>
       <span class="text-xs text-zinc-500 font-mono uppercase tracking-wider">Target AST</span>
     </div>
-    <div class="text-[15px] font-bold font-sans text-zinc-900 mb-1">Java 21 Language Hierarchy</div>
+    <div class="text-[15px] font-bold font-sans text-zinc-900 mb-1">Java 17 Language Hierarchy</div>
     <div class="text-[14px] font-sans text-zinc-600 leading-relaxed">Pure representation of target Java constructs (<code>Statement.Class</code>, <code>Statement.Method</code>, <code>Statement.LocalDeclaration</code>). Contains zero legacy concepts.</div>
   </div>
   <div class="flex flex-col items-center">
@@ -283,13 +283,13 @@ In our architecture, the boundary between the source language and target languag
   <div class="flex items-center justify-center">
     <div class="px-4 py-1.5 bg-emerald-50 border border-emerald-200/90 rounded-lg text-xs font-mono font-semibold text-emerald-800 shadow-xs flex items-center gap-2">
       <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-      <span>Formatted Java 21 Code</span>
+      <span>Formatted Java 17 Code</span>
     </div>
   </div>
 </div>
 
 * **The Source AST (`source.ast`):** Models the grammar and semantics of the source language exclusively. It contains sealed records like `Statement.If`, `Statement.MatRead`, `Statement.GoSub`, and `Expression.FieldAccess`. It knows nothing about Java, classes, visibility modifiers, or JVM types.
-* **The Target AST (`target.ast`):** Models the structure of Java 21. It contains sealed records like `Statement.Class`, `Statement.Method`, `Statement.LocalDeclaration` and `Statement.TryCatch`. It knows nothing about UniBasic syntax or legacy semantics.
+* **The Target AST (`target.ast`):** Models the structure of Java 17. It contains sealed records like `Statement.Class`, `Statement.Method`, `Statement.LocalDeclaration` and `Statement.TryCatch`. It knows nothing about UniBasic syntax or legacy semantics.
 * **The Transformer Layer (`com.unibasictojava.transpiler.transformer`):** :h[The layer that acts as the bridge between the two worlds.] A dedicated suite of specialized transformers (`StatementsTransformer`, `ExpressionTransformer`, `CallTransformer`, and others) translates the analyzed and semantically enriched Source AST into a clean Target AST.
 
 Once a program crosses this bridge, :h[no source AST node ever appears in the pipeline again]. Keeping the two representations strictly decoupled ensures that changes to the UniBasic grammar never ripple into Java code emission, and enhancements to Java output never complicate source parsing.
@@ -530,7 +530,7 @@ Here are a few concrete examples:
 
 * **`DimAccessRewriter`:** In UniBasic, dimensioned arrays are declared with `DIM SCORES(10)` and indexed as `SCORES(1)`. Syntactically, `SCORES(1)` looks identical to a function call. `DimAccessRewriter` inspects a `DimRegistry` (built in a preceding collection pass) and rewrites plain identifier reads into explicit `Expression.ArrayGet` nodes, and assignment targets into `Expression.ArraySet` nodes. After this pass, all dimensioned array lookups and writes are explicitly distinguished from normal variables and function calls.
 * **`CommonAccessRewriter`:** UniBasic programs share global memory across processes using `COMMON` blocks (`COMMON /GLOBAL/ TOTAL, COUNTER`). Syntactically, `TOTAL = 0` looks like a local variable assignment. `CommonAccessRewriter` matches identifiers against a `CommonRegistry` (also populated by a pre-pass) and rewrites variable reads to `Expression.CommonGet` and variable writes to `Statement.CommonSet`. Downstream stages now explicitly know that this variable access targets shared runtime memory rather than a local stack frame.
-* **`MatParameterDimDropRewriter`:** When a subroutine declares an array parameter in its signature (`SUBROUTINE PROCESS(MAT DATA)`), legacy code often defensively repeats `DIM DATA(10)` inside the subroutine body. In Java, re-dimensioning an incoming array would discard the caller's instance. `MatParameterDimDropRewriter` detects this pattern and safely drops the redundant local `DIM` node, ensuring the parameter array reference passed by the caller is preserved.
+* **`MatParameterDimDropRewriter`:** When a subroutine declares an array parameter in its signature (`SUBROUTINE PROCESS(MAT DATA)`), legacy code often defensively repeats `DIM DATA(10)` inside the subroutine body. In Java, re-dimensioning an incoming array would discard the passed-in array instance. `MatParameterDimDropRewriter` detects this pattern and safely drops the redundant local `DIM` node, ensuring the array reference passed into the subroutine is preserved.
 
 **Why Micro-Passes Win**
 

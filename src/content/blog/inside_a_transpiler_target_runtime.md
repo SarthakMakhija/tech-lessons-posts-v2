@@ -23,7 +23,7 @@ To bridge this chasm, the generated Java code relies on a dedicated target runti
 In this article, we explore why generated code requires a target runtime, how `UnibasicValue` preserves legacy semantics, how runtime calls are produced across the transpilation pipeline, why hardcoding runtime calls in AST transformers is an architectural anti-pattern, and how candidate abstractions enable contract-first development and automated stub generation.
 
 <div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600 leading-relaxed">
-  <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 5 of 7):</strong> In <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Architecture</a>, we laid out the 7-stage pipeline, and in <a href="/en/blog/inside_a_transpiler_foundations/" class="underline text-zinc-800 hover:text-black">Part 4: Foundations</a>, we saw how Contract-First runtime stubs prevent drift between transpiler and runtime modules. This installment opens up the target runtime itself—<code class="font-mono text-zinc-800">UnibasicValue</code>, runtime call candidates, and automated stub generation (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
+  <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 5 of 7):</strong> In <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Architecture</a>, we laid out the 7-stage pipeline, and in <a href="/en/blog/inside_a_transpiler_foundations/" class="underline text-zinc-800 hover:text-black">Part 4: Foundations</a>, we saw how Contract-First runtime stubs prevent drift between transpiler and runtime modules. This installment opens up the target runtime itself, covering <code class="font-mono text-zinc-800">UnibasicValue</code>, runtime call candidates, and automated stub generation (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
 </div>
 
 ---
@@ -36,9 +36,9 @@ To understand why a runtime library is indispensable, consider what happens when
 RECORD<1, 2> = "PROCESSED"
 ```
 
-In UniBasic, `RECORD` is not a class instance or a two-dimensional matrix. It is a flat string whose dimensions are delimited by invisible control characters: Field Marks (`@FM`, ASCII 254), Value Marks (`@VM`, ASCII 253), and Subvalue Marks (`@SM`, ASCII 252). 
+In UniBasic, `RECORD` is not a class instance or a two-dimensional matrix. It is a flat string whose dimensions are delimited by invisible control characters such as Attribute Marks (`@AM`, ASCII 254) and Value Marks (`@VM`, ASCII 253). 
 
-The statement above extracts the first field of `RECORD`, finds its second value, replaces that value with the string `"PROCESSED"`, and dynamically expands delimiters if the record did not already contain enough fields.
+The statement above extracts the first attribute of `RECORD`, finds its second value, replaces that value with the string `"PROCESSED"`, and dynamically expands delimiters if the record did not already contain enough attributes.
 
 If the transpiler attempted to emit bare Java code for this single assignment, it would need to generate dozens of lines of delimiter splitting, boundary checks, empty-element padding, and buffer reconstruction across every field access: bloating generated code and potentially destroying JVM optimizations.
 
@@ -85,7 +85,7 @@ Plain assignments (<code class="font-mono text-zinc-800 dark:text-zinc-200">X = 
 <div class="space-y-1 font-mono text-[11px] text-zinc-700 dark:text-zinc-300 bg-white/80 dark:bg-zinc-950/80 p-2.5 rounded border border-zinc-200 dark:border-zinc-800">
 <div><span class="text-zinc-400">Covers:</span> Numbers, Strings, Booleans</div>
 <div><span class="text-zinc-400">Handles:</span> File descriptors, Select lists</div>
-<div><span class="text-zinc-400">Arrays:</span> Dynamic multi-value strings (<span class="text-sky-600 dark:text-sky-400">@FM</span>, <span class="text-sky-600 dark:text-sky-400">@VM</span>)</div>
+<div><span class="text-zinc-400">Arrays:</span> Dynamic multi-value strings (<span class="text-sky-600 dark:text-sky-400">@AM</span>, <span class="text-sky-600 dark:text-sky-400">@VM</span>)</div>
 </div>
 </div>
 <div class="mt-3 pt-2 border-t border-zinc-200 dark:border-zinc-800 font-mono text-[11px] text-zinc-500 font-medium">
@@ -258,7 +258,7 @@ Four UniBasic behaviors fall directly out of this compact design:
 * **String-number duality with exact `BigDecimal` math:** Arithmetic coerces empty or non-numeric strings to `0` (`add`, `subtract`, `multiply`, with `divide` rounding half-up to four decimal places to match UniBasic's default `PRECISION`).
 * **Numeric vs. lexicographic comparisons:** If both operands match `NUMERIC_TEXT`, `compareTo` compares them numerically (`"007"` equals `7`); otherwise it compares strings directly (`""` does *not* equal `0`).
 * **UniBasic truthiness (`isTruthy`):** Non-zero numbers (`"1"`, `"-3"`) and non-empty strings (`"ABC"`) are truthy; `0`, `"0.0"`, and `""` are falsy.
-* **Pass-by-reference mutation (`set`):** Assigning to a subroutine parameter mutates `content` inside the shared `UnibasicValue` instance in place rather than rebinding a local Java reference, preserving caller visibility.
+* **Pass-by-reference mutation (`set`):** Assigning to a subroutine parameter mutates `content` inside the shared `UnibasicValue` instance in place rather than rebinding a local Java reference, keeping changes visible outside the subroutine.
 
 ---
 
@@ -321,7 +321,7 @@ Mechanism: UnibasicValueCalls
 First-class statements for string transformations, data mutations, and file access. Transformed into static runtime calls.
 </p>
 <div class="space-y-1 font-mono text-[11px] text-zinc-700 dark:text-zinc-300 bg-white/70 dark:bg-zinc-900/80 p-2.5 rounded border border-indigo-100 dark:border-indigo-900/40 overflow-hidden">
-<div><span class="text-zinc-400">Source:</span> CONVERT "@FM" TO "|" IN REC</div>
+<div><span class="text-zinc-400">Source:</span> CONVERT "," TO "|" IN REC</div>
 <div class="text-zinc-400">Target:</div>
 <div class="pl-2 leading-snug text-indigo-900 dark:text-indigo-300">
 UnibasicRuntime<br/>
@@ -414,15 +414,15 @@ result = UnibasicValue.from("100").add(UnibasicValue.from(5));
 ### 3. Language Statements: Transforming First-Class Keywords
 
 UniBasic provides first-class language statements for operations that modern languages typically handle through libraries or specialized frameworks:
-* **String and Delimiter Transformations:** Statements like `CONVERT "@FM" TO "|" IN CUSTOMER.RECORD` modify dynamic delimiter structures directly.
+* **String and Delimiter Transformations:** Statements like `CONVERT "," TO "|" IN CUSTOMER.RECORD` modify string characters and delimited structures directly.
 * **Database and File Operations:** Statements like `OPEN "CUSTOMERS" TO F.CUSTOMERS ELSE ...` manage file tables and conditional handle bindings.
 * **Dynamic Array Mutations:** Statements like `INS`, `DEL`, and `LOCATE` perform in-place mutations across multi-value strings.
 
-Java has no language keywords for delimiter conversions or file handle bindings. The parser represents these operations as dedicated statement AST nodes (such as `Statement.Convert` or `Statement.Open`), and their respective transformers convert them into static runtime calls:
+Java has no language keywords for character conversions or file handle bindings. The parser represents these operations as dedicated statement AST nodes (such as `Statement.Convert` or `Statement.Open`), and their respective transformers convert them into static runtime calls:
 
 ```java
 // Emitted Java Target for CONVERT:
-customerRecord = UnibasicRuntime.replaceCharacters(customerRecord, UnibasicValue.from("@FM"), UnibasicValue.from("|"));
+customerRecord = UnibasicRuntime.replaceCharacters(customerRecord, UnibasicValue.from(","), UnibasicValue.from("|"));
 
 // Emitted Java Target for OPEN:
 fCustomers = UnibasicFileRuntime.openFile(UnibasicValue.from("CUSTOMERS"));
@@ -527,12 +527,12 @@ Before transforming into Java, the Source AST passes through Semantic Analysis (
 * **COMMON Block Resolution:** UniBasic programs share state across subroutines using `COMMON` blocks (for example, `COMMON /GNM/ GNM.MESSAGE` or an unnamed `COMMON BATCH.NAME, CRP.AXN`). Because separate files share a `COMMON` block **by slot position** rather than by variable name, SEMA resolves each declaration's slot index and rewrites reads and writes into runtime calls. Here is a minimal example directly from our integration tests (`CommonIntegrationTest`):
 
 ```basic
-* Caller: ADV.SCREEN
+* Calling program: ADV.SCREEN
 COMMON BATCH.NAME, CRP.AXN
 CRP.AXN = 'G'
 CALL TPS.LOOKUP
 
-* Callee: TPS.LOOKUP (different variable name at slot 2!)
+* Target subroutine: TPS.LOOKUP (different variable name at slot 2!)
 SUBROUTINE TPS.LOOKUP
 COMMON BATCH.NAME, CRP.ACTION
 PRINT CRP.ACTION
@@ -552,7 +552,7 @@ UnibasicTerminalRuntime.println(UnibasicRuntime.getCommon(UnibasicValue.from("CR
 
 Named blocks (such as `COMMON /GNM/ GNM.MESSAGE`) follow the exact same positional mechanism through `UnibasicSessionRuntime.setCommon(UnibasicValue.from("GNM"), UnibasicValue.from("GNM.MESSAGE"), UnibasicValue.from(1), ...)`.
 
-* **Reference Cell Inference:** SEMA analyzes subroutine signatures across the whole codebase to determine which arguments are mutated by callees, marking those variables as requiring `Var<T>` reference cell wrappers.
+* **Reference Cell Inference:** SEMA analyzes subroutine signatures across the whole codebase to determine which arguments are mutated inside subroutines, marking those variables as requiring `Var<T>` reference cell wrappers.
 
 ### 3. Transformers: Transforming into Target AST with Runtime Calls
 
@@ -567,7 +567,7 @@ Whenever a UniBasic construct lacks a direct equivalent in Java, the transformer
 Let's look at a concrete transformation. Consider string character conversion via the `CONVERT` statement:
 
 ```basic
-CONVERT "@FM" TO "|" IN CUSTOMER.RECORD
+CONVERT "," TO "|" IN CUSTOMER.RECORD
 ```
 
 In UniBasic, `CONVERT` replaces characters in a variable in place. The parser produces a source AST node:
@@ -575,7 +575,7 @@ In UniBasic, `CONVERT` replaces characters in a variable in place. The parser pr
 ```java
 // Source AST produced by the parser:
 new Statement.Convert(
-    new Expression.StringLiteral("@FM"),
+    new Expression.StringLiteral(","),
     new Expression.StringLiteral("|"),
     Expression.Identifier.of("CUSTOMER.RECORD")
 );
@@ -584,7 +584,7 @@ new Statement.Convert(
 To translate this construct into Java, the transpiler must **transform** the source statement into a target Java assignment that captures the result of a runtime call. The target Java code we want to emit is:
 
 ```java
-customerRecord = UnibasicRuntime.replaceCharacters(customerRecord, UnibasicValue.from("@FM"), UnibasicValue.from("|"));
+customerRecord = UnibasicRuntime.replaceCharacters(customerRecord, UnibasicValue.from(","), UnibasicValue.from("|"));
 ```
 
 <div class="not-prose my-6 rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-5 font-sans space-y-2.5">
@@ -608,7 +608,7 @@ new Statement.Assignment(
         "replaceCharacters",
         List.of(
             Expression.Identifier.of("customerRecord"),
-            new Expression.StringLiteral("@FM").wrapIn(RuntimeClass.UNIBASIC_VALUE),
+            new Expression.StringLiteral(",").wrapIn(RuntimeClass.UNIBASIC_VALUE),
             new Expression.StringLiteral("|").wrapIn(RuntimeClass.UNIBASIC_VALUE)
         ),
         JavaType.UNIBASIC_VALUE
