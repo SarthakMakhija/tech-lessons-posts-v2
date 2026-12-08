@@ -336,54 +336,15 @@ private static final class SelfGotoToContinue implements RecursiveStatementRewri
 }
 ```
 
-### 3. Tracking External Jumps (`JumpedToLabelCollector`)
+### 3. Putting It Together in `SelfGotoLoopRewriter`
 
-Before wrapping a label in a new loop, we also need to know which labels across the program are jumped to from *outside* their own body. Why? Phase 3 (**Nested Lifting**) lifts nested block labels out to the top level, and it never looks inside loops. If a retry label wraps a nested label that external code jumps to, putting a loop around it would hide that nested label.
-
-**`JumpedToLabelCollector`** runs upfront across the whole program, keeping a stack of `enclosingLabels` and recording every `Statement.Goto` whose target is *not* one of its enclosing labels:
+Now look at how `SelfGotoLoopRewriter` wires those pieces together. It rewrites any nested labels inside a body bottom-up (`this.rewriteBody(...)`), checks whether the label jumps back to itself (`SelfGotoFinder`), rewrites those self-jumps (`SelfGotoToContinue`), adds `EXIT` (`break;`) only if control can reach the end (`ReachesEnd.of(loopBody)`), and returns the new `Statement.Loop.Bare`:
 
 ```java
-private static final class JumpedToLabelCollector implements RecursiveStatementVisitor {
-
-    private final Set<Label> labels = new HashSet<>();
-    private final Deque<Label> enclosingLabels = new ArrayDeque<>();
-
-    static Set<Label> collect(List<Statement> statements) {
-        JumpedToLabelCollector collector = new JumpedToLabelCollector();
-        collector.visitAll(statements);
-        return Set.copyOf(collector.labels);
-    }
-
-    @Override
-    public void visit(Statement.Goto statement) {
-        if (!this.enclosingLabels.contains(statement.label())) {
-            this.labels.add(statement.label());
-        }
-    }
-
-    @Override
-    public void visit(Statement.LabelBody.AlphanumericLabelBody labelBody) {
-        this.enclosingLabels.push(labelBody.label());
-        this.visitAll(labelBody.body());
-        this.enclosingLabels.pop();
-    }
-    // NumberedLabelBody and other jump statements handled the same way
-}
-```
-
-### 4. Putting It Together in `SelfGotoLoopRewriter`
-
-Now look at how `SelfGotoLoopRewriter` wires these pieces together. First it collects `jumpedToLabels`, rewrites any nested labels inside a body bottom-up (`this.rewriteBody(...)`), checks whether the label should be wrapped, runs `SelfGotoToContinue`, adds `EXIT` (`break;`) only if control can reach the end (`ReachesEnd.of(loopBody)`), and returns the new `Statement.Loop.Bare`.
-
-Notice that `retryLoop(...)` below is **simplified**: in the full code, two extra safety guards sit alongside `!SelfGotoFinder.finds(label, body)` (`!this.canBeWrappedInALoop(body)` so a new loop does not catch an outer loop's `EXIT` or `CONTINUE`, and `this.holdsAJumpedToNestedLabel(body)` using `JumpedToLabelCollector`):
-
-```java
+// Simplified for clarity: skips outer-loop EXIT/CONTINUE and nested-label safety guards
 public final class SelfGotoLoopRewriter implements RecursiveStatementRewriteVisitor {
 
-    private Set<Label> jumpedToLabels = Set.of();
-
     public UnibasicProgram visit(UnibasicProgram program) {
-        this.jumpedToLabels = JumpedToLabelCollector.collect(program.statements());
         List<Statement> rewritten = program.statements().stream()
                 .map(statement -> statement.accept(this))
                 .toList();
@@ -398,7 +359,6 @@ public final class SelfGotoLoopRewriter implements RecursiveStatementRewriteVisi
     // NumberedLabelBody handled identically
 
     private List<Statement> retryLoop(Label label, List<Statement> body) {
-        // Simplified: other conditions (canBeWrappedInALoop, holdsAJumpedToNestedLabel) removed
         if (!SelfGotoFinder.finds(label, body)) {
             return body;
         }
@@ -412,6 +372,8 @@ public final class SelfGotoLoopRewriter implements RecursiveStatementRewriteVisi
     }
 }
 ```
+
+In the full production pass, `retryLoop(...)` also checks two extra safety guards alongside `SelfGotoFinder.finds(label, body)`: it skips wrapping if the body holds an unowned `EXIT` or `CONTINUE` targeting an enclosing loop, or if it wraps a nested label that external `GOTO`s jump to (tracked upfront by `JumpedToLabelCollector` so Phase 3 can still lift that nested label out).
 
 Why check `ReachesEnd.of(loopBody)` before adding `Statement.Exit.INSTANCE`? Because if the label already ends with `RETURN`, appending `break;` at the bottom of the loop produces a Java `unreachable statement` build error. Checking reachability keeps normal fall-through exits working without breaking methods that always `return`.
 
