@@ -12,12 +12,12 @@ caption: "Inside a Transpiler (Part 7): Transpiling at Enterprise Scale"
 
 Toy transpiler demos make migration look simple. In a demo, you assume clean input files, a formal grammar, complete dependency graphs, and a target runtime ready for generated code.
 
-When migrating a thirty-year-old enterprise codebase with **more than 14,000 UniBasic files**, production breaks every single one of those assumptions.
+When migrating a thirty-year-old enterprise codebase with **more than 14,000 UniBasic files**, real-world scale breaks every single one of those assumptions.
 
-Before looking at how our architecture solved these problems, let's examine the six hardest hurdles we hit in production.
+Some of these problems showed up on day one while scanning the repository; others only surfaced once transpilation succeeded and `javac` or Gradle tried to compile the generated codebase. Before looking at how our architecture solved them, let's examine the six hardest hurdles we hit along the way.
 
 <div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600 leading-relaxed">
-  <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 7 of 7):</strong> Beginning from the 7-stage pipeline in <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Architecture</a> through <a href="/en/blog/inside_a_transpiler_eliminating_gotos/" class="underline text-zinc-800 hover:text-black">Part 3 (<code class="font-mono text-zinc-800">GOTO</code> elimination)</a> and <a href="/en/blog/inside_a_transpiler_parser_tracing/" class="underline text-zinc-800 hover:text-black">Part 6 (Parser Tracing)</a>, we now reach the final installment, where clean compiler design collides with real production messes across 14,000+ legacy files (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
+  <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 7 of 7):</strong> Beginning from the 7-stage pipeline in <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Architecture</a> through <a href="/en/blog/inside_a_transpiler_eliminating_gotos/" class="underline text-zinc-800 hover:text-black">Part 3 (<code class="font-mono text-zinc-800">GOTO</code> elimination)</a> and <a href="/en/blog/inside_a_transpiler_parser_tracing/" class="underline text-zinc-800 hover:text-black">Part 6 (Parser Tracing)</a>, we now reach the final installment, where clean compiler design collides with real-world messes across 14,000+ legacy files (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
 </div>
 
 ---
@@ -103,7 +103,7 @@ APPLY.SURCHARGE:
 
 In the generated Java class, `APPLY.SURCHARGE` becomes `private void applySurcharge()`. Because labels become separate private methods, programs with labels naturally split into smaller Java methods.
 
-Across all 14,000 files, however, we found **six huge routines over 8,000 lines long with no labels at all**. Over the years, developers kept appending business logic, calculations, and deeply nested `IF` blocks without ever adding a `GOSUB` label.
+Across all 14,000 files, however, we found **seven huge routines over 8,000 lines long with no labels at all**. Over the years, developers kept appending business logic, calculations, and deeply nested `IF` blocks without ever adding a `GOSUB` label.
 
 When converted to Java, **all 8,000+ lines landed inside one Java method**.
 
@@ -124,11 +124,25 @@ A simple transpiler writes every generated file into one flat package (`package 
 
 ## Hurdle 6: Holding 14,000 Immutable ASTs in Heap Memory
 
-Whole-program analysis in SEMA means all 14,000+ programs must be parsed and held in memory together during cross-program passes like arity alignment and iterative type propagation.
+We cannot stream programs through the transpiler one file at a time: **all 14,000+ programs must be parsed and collected in memory before SEMA can run**, primarily because of **type propagation** (along with cross-program passes like arity alignment).
+
+For example, consider one subroutine calling another that takes a `MAT` array parameter:
+
+```basic
+SUBROUTINE CALCULATE.RATES(MAT RATES)
+    ...
+RETURN
+
+SUBROUTINE PROCESS.BATCH(ITEMS)
+    CALL CALCULATE.RATES(ITEMS)
+RETURN
+```
+
+Looking at `PROCESS.BATCH` in isolation, nothing reveals the type of `ITEMS`. Only because `CALCULATE.RATES` expects `MAT RATES` at that parameter position does SEMA know that `ITEMS` at the call site must be an array (`UnibasicValue[]`). Resolving types across calls requires iterating over all 14,000+ ASTs together across the whole call graph.
 
 Because every AST node in our transpiler is an immutable Java record, running 34 SEMA passes across the entire repository creates two kinds of memory pressure:
 * **Repeated AST rebuilds:** Passes construct new statement lists as they transform programs.
-* **Duplicated long-lived data:** Thousands of `$INCLUDE` headers expand identical `EQUATE` nodes into hundreds of thousands of AST records, while millions of repeated identifier names and literal strings stay pinned in tenured heap alongside raw source text.
+* **Duplicated long-lived data:** For example, if a shared `$INCLUDE` file like `INCLUDE/COMMON.CONSTANTS` defines 100 `EQUATE` constants (`EQUATE TRUE TO 1`, `EQUATE STATUS.ACTIVE TO "A"`) and 5,000 programs include it, parsing creates **500,000 separate copies** of those identical `Statement.Equate` records. Meanwhile, millions of repeated identifier names and literal strings (such as `"STATUS.ACTIVE"`, `"ORDER.ID"`, and `"Y"`) alongside already-parsed raw source text remain pinned in tenured heap.
 
 Without active memory management, whole-repository SEMA runs easily pushed past 2 GB of heap and risked `OutOfMemoryError`.
 
@@ -171,7 +185,7 @@ Instead, each hurdle was handled by an isolated pass, rule, or config at the rig
           <svg class="w-4 h-4 text-purple-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg>
         </div>
         <div>
-          <div class="text-[10px] font-mono font-bold uppercase tracking-wider text-purple-600">Stage 4 & 5: SEMA & Transformer</div>
+          <div class="text-[10px] font-mono font-bold uppercase tracking-wider text-purple-600">Stages 4 & 5: SEMA & Transformer</div>
           <div class="font-bold text-[15px] text-zinc-900 leading-snug">Hurdle 2: Ghost Calls in Generated Code</div>
         </div>
       </div>
@@ -211,7 +225,7 @@ Instead, each hurdle was handled by an isolated pass, rule, or config at the rig
       </div>
       <p style="margin: 0;" class="text-[13.5px] text-zinc-600 leading-relaxed">
         <strong>The Shock:</strong> Long routines without labels hit the JVM 64 KB method bytecode limit.<br/>
-        <strong>The Solution:</strong> <code class="text-xs bg-emerald-50 text-emerald-800 px-1 py-0.5 rounded">LongClassSplitter</code> targets the six outlier routines registered in <code class="text-xs bg-emerald-50 text-emerald-800 px-1 py-0.5 rounded">LongProgramSet</code>, restructuring them into chained private methods with <code class="text-xs bg-emerald-50 text-emerald-800 px-1 py-0.5 rounded">FieldCollector</code>.
+        <strong>The Solution:</strong> <code class="text-xs bg-emerald-50 text-emerald-800 px-1 py-0.5 rounded">LongClassSplitter</code> targets the seven outlier routines registered in <code class="text-xs bg-emerald-50 text-emerald-800 px-1 py-0.5 rounded">LongProgramSet</code>, restructuring them into chained private methods with <code class="text-xs bg-emerald-50 text-emerald-800 px-1 py-0.5 rounded">FieldCollector</code>.
       </p>
     </div>
   </div>
@@ -245,7 +259,7 @@ Instead, each hurdle was handled by an isolated pass, rule, or config at the rig
       </div>
       <p style="margin: 0;" class="text-[13.5px] text-zinc-600 leading-relaxed">
         <strong>The Shock:</strong> Holding 14,000 ASTs, inlined includes, and duplicate strings during SEMA pushed heap demand above 2 GB.<br/>
-        <strong>The Solution:</strong> <code class="text-xs bg-rose-50 text-rose-800 px-1 py-0.5 rounded">EquateInterner</code>, single-pass <code class="text-xs bg-rose-50 text-rose-800 px-1 py-0.5 rounded">TranspileableSources</code>, in-place <code class="text-xs bg-rose-50 text-rose-800 px-1 py-0.5 rounded">replaceAll()</code> in SEMA, and <code class="text-xs bg-rose-50 text-rose-800 px-1 py-0.5 rounded">-XX:+UseStringDeduplication</code>.
+        <strong>The Solution:</strong> <code class="text-xs bg-rose-50 text-rose-800 px-1 py-0.5 rounded">EquateInterner</code>, single-pass <code class="text-xs bg-rose-50 text-rose-800 px-1 py-0.5 rounded">TranspileableSources</code>, and <code class="text-xs bg-rose-50 text-rose-800 px-1 py-0.5 rounded">-XX:+UseStringDeduplication</code>.
       </p>
     </div>
   </div>
@@ -558,13 +572,13 @@ By handling identifier renaming in a visitor rule backed by `DomainRegistry`, th
 
 To solve Hurdle 4 (routines without labels hitting the JVM 64 KB method limit), we added structural AST splitting during **Fact Promotion (Stage 6)**.
 
-Across all 14,000+ files, we found **exactly six files** with this pattern: routines over 8,000 lines long with no subroutine labels.
+Across all 14,000+ files, we found **exactly seven files** with this pattern: routines over 8,000 lines long with no subroutine labels.
 
-When an edge case affects only six files out of 14,000, writing global AST-splitting heuristics for the whole codebase is a bad trade. It could break the other 13,994 programs. Instead, we use explicit config: an external list called `LongProgramSet` paired with a Fact Promotion pass (`LongClassSplitter`) that runs **only on those six programs**.
+When an edge case affects only seven files out of 14,000, writing global AST-splitting heuristics for the whole codebase is a bad trade. It could break the other 13,993 programs. Instead, we use explicit config: an external list called `LongProgramSet` paired with a Fact Promotion pass (`LongClassSplitter`) that runs **only on those seven programs**.
 
 ### External Governance with `LongProgramSet`
 
-Rather than guessing how to partition code automatically, the six outlier files and their structural partitions are declared in `long-programs.json`:
+Rather than guessing how to partition code automatically, the seven outlier files and their structural partitions are declared in `long-programs.json`:
 
 ```json
 {
@@ -585,7 +599,7 @@ The configuration is straightforward: `topLevelParts` explicitly defines how man
 In our pipeline, `LongClassSplitter` runs during **Fact Promotion (Stage 6)**. 
 
 When `FactPromoter` processes a class, `LongClassSplitter` consults `LongProgramSet`:
-* If the program is **not** present in `LongProgramSet`, `LongClassSplitter` returns the class completely untouched. For 13,994 programs, it is an absolute no-op, preserving zero overhead and zero risk of AST mutation.
+* If the program is **not** present in `LongProgramSet`, `LongClassSplitter` returns the class completely untouched. For 13,993 programs, it is an absolute no-op, preserving zero overhead and zero risk of AST mutation.
 * Only when a program matches an entry in `LongProgramSet` does `LongClassSplitter` activate to reshape the class.
 
 ### Why This Must Be Solved in the Target AST
@@ -710,7 +724,7 @@ Because the transpiler operates on the **Target AST**, the method body is repres
 3. **Preserving State with `FieldCollector`:** When statements are partitioned across multiple methods, local variables declared in earlier slices would fall out of scope in later slices. Rather than passing dozens of arguments through method signatures, `FieldCollector` inspects the Target AST, identifies variables referenced across multiple parts, and promotes them to private class fields:
 
 ```java
-// Generated Clean Java
+// Generated Java
 public class ReportProcessor {
 
     // Variables promoted to class fields by FieldCollector
@@ -745,7 +759,7 @@ public class ReportProcessor {
 }
 ```
 
-State flows cleanly through instance fields across the chained methods. Each method's bytecode stays well below 64 KB, and all six label-free programs compile cleanly into Java.
+State flows cleanly through instance fields across the chained methods. Each method's bytecode stays well below 64 KB, and all seven label-free programs compile cleanly into Java.
 
 ---
 
@@ -830,21 +844,24 @@ When `assemble` runs, it executes the multi-module assembly through four coordin
 The command first calls `transpile` internally, which runs the full 7-stage transpiler pipeline and emits all 14,000 files into their respective `<module>/src/main/java/...` folders via `ModuleLayout`.
 
 #### 2. Scanning Usages and Identifying Dependencies
-The command inspects the emitted Java classes across all modules to detect cross-class invocations through `.newInstance()` calls:
+The command inspects the emitted Java classes across modules (via `import` declarations and `.newInstance()` calls) and identifies module dependencies directly from their output folder paths:
 
 ```java
-public class InvoiceService {
-    public void invoiceService(UnibasicValue accountId, UnibasicValue balance, UnibasicValue status) {
-        // Usage detected: InvoiceService depends on AccountBalanceCalculator via newInstance()
+package com.example.enterprise.finance.ledger;
+
+import com.example.enterprise.finance.accounting.AccountBalanceCalculator;
+
+public class GeneralLedgerService {
+    public void generalLedgerService(UnibasicValue accountId, UnibasicValue balance, UnibasicValue status) {
+        // Usage detected: GeneralLedgerService depends on AccountBalanceCalculator via newInstance()
         AccountBalanceCalculator.newInstance().calculateBalance(accountId, balance, status);
     }
 }
 ```
 
-By querying `DomainRegistry`, the analyzer resolves the module ownership for both sides of the call:
-* Calling class `InvoiceService` belongs to module `billing`.
-* Target subroutine `AccountBalanceCalculator` belongs to module `core`.
-* Therefore, the `billing` module requires an explicit project dependency on `:core`.
+* Calling class `GeneralLedgerService` lives under `finance/src/main/java/...`, so it belongs to module `finance`.
+* Target subroutine `AccountBalanceCalculator` lives under `billing/src/main/java/...`, so it belongs to module `billing`.
+* Therefore, the `finance` module requires an explicit project dependency on `:billing` (alongside the shared `:catalogue` module).
 
 #### 3. Generating `settings.gradle` and `build.gradle`
 With all inter-module dependencies discovered, the command generates the root `settings.gradle` file and individual `build.gradle` files for each module:
@@ -852,18 +869,19 @@ With all inter-module dependencies discovered, the command generates the root `s
 ```groovy
 // settings.gradle
 rootProject.name = 'enterprise-modernization'
-include 'billing', 'finance', 'customer', 'core', 'app'
+include 'app', 'billing', 'catalogue', 'core', 'customer', 'finance'
 ```
 
 ```groovy
-// billing/build.gradle
+// finance/build.gradle
 plugins {
     id 'java-library'
 }
 
 dependencies {
-    api project(':core')
-    api project(':customer')
+    implementation project(':catalogue')
+    implementation project(':billing')
+    implementation project(':core')
     implementation project(':transpiler-runtime')
 }
 ```
@@ -874,7 +892,7 @@ Gradle strictly prohibits circular project dependencies: if `billing` calls a ro
 ### The Operational Impact
 
 By uniting the transpiler's module layout emission with the shell's `assemble` command:
-* **Drastically reduced build times:** Gradle's build cache and worker parallelization (`gradle build --parallel`) compile independent modules concurrently. An edit in `billing` only recompiles that module rather than the entire 14,000-file codebase, reducing developer turnaround times from minutes to seconds.
+* **Drastically reduced build times:** Gradle's build cache and worker parallelization (`gradle build --parallel`) compile independent modules concurrently. An edit in `finance` only recompiles that module rather than the entire 14,000-file codebase, reducing developer turnaround times from minutes to seconds.
 * **Autonomous team ownership:** Engineering teams take clear ownership of isolated Gradle subprojects (such as `billing`, `finance`, and `customer`) without conflicting over a single massive flat repository.
 * **Enforced architectural boundaries:** Circular couplings are prevented at the build boundary, preserving clean system design across decades of future maintenance.
 
@@ -882,7 +900,11 @@ By uniting the transpiler's module layout emission with the shell's `assemble` c
 
 ## Solution 6: Scaling Heap-Allocated Immutable ASTs Across 14,000 Files
 
-Analyzing all 14,000 programs together in SEMA means holding thousands of parsed ASTs, per-program symbol tables, and call registries in RAM at the same time during iterative type propagation.
+Because type propagation requires collecting all 14,000+ parsed programs before SEMA can start, the transpiler must hold all those ASTs, per-program symbol tables, and call registries in RAM at the same time.
+
+When heap demand pushed past 2 GB, our first instinct was to question two foundational AST design choices we made in [Part 2](/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/): storing nodes as **heap-allocated Java records** instead of compact flat arrays, and keeping every tree **strictly immutable** instead of mutating nodes in place.
+
+Before rewriting the core AST model, we evaluated both trade-offs and profiled what was actually occupying tenured heap.
 
 ### Why Heap-Allocated Nodes Instead of a Cache-Aligned AST?
 
@@ -983,7 +1005,7 @@ We tested whether skipping allocation on unchanged blocks (checking identity and
 
 Real heap profiles told a different story: while generational GC cleans up short-lived rewrite copies quickly in the young generation, long-lived duplicated objects in tenured space were the real problem.
 
-We fixed the actual heap hogs across four targeted changes without changing the immutable AST model:
+We fixed the actual heap hogs across three targeted changes without changing the immutable AST model:
 
 ### 1. AST Node Interning Across Files (`EquateInterner`)
 In UniBasic, programs pull in `$INCLUDE` headers full of constants and aliases declared with `EQU` or `EQUATE`:
@@ -992,7 +1014,7 @@ In UniBasic, programs pull in `$INCLUDE` headers full of constants and aliases d
   <div class="p-4 rounded-xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50/50 via-white to-white shadow-xs">
     <div class="flex items-center justify-between mb-2">
       <span class="text-xs font-mono font-bold uppercase tracking-wider text-indigo-700 bg-indigo-100/70 px-2 py-0.5 rounded border border-indigo-200">Shared Header File</span>
-      <span class="text-xs font-mono text-zinc-500 font-semibold">INC.BP/APP.CONSTANTS</span>
+      <span class="text-xs font-mono text-zinc-500 font-semibold">INCLUDE/COMMON.CONSTANTS</span>
     </div>
     <div class="bg-zinc-900 text-zinc-100 p-3 rounded-lg font-mono text-xs leading-relaxed overflow-x-auto">
       <div><span class="text-purple-400 font-semibold">EQUATE</span> <span class="text-sky-300">TRUE</span> <span class="text-purple-400">TO</span> <span class="text-emerald-400">1</span></div>
@@ -1008,7 +1030,7 @@ In UniBasic, programs pull in `$INCLUDE` headers full of constants and aliases d
         <span class="text-xs font-mono text-zinc-500">PROGRAM.A</span>
       </div>
       <div class="bg-zinc-900 text-zinc-100 p-3 rounded-lg font-mono text-xs overflow-x-auto">
-        <div><span class="text-amber-400 font-semibold">$INCLUDE</span> <span class="text-sky-300">INC.BP</span> <span class="text-emerald-300">APP.CONSTANTS</span></div>
+        <div><span class="text-amber-400 font-semibold">$INCLUDE</span> <span class="text-sky-300">INCLUDE</span> <span class="text-emerald-300">COMMON.CONSTANTS</span></div>
         <div class="text-zinc-500 text-[11px] mt-1">// Inlines all 4 equates into Program A AST</div>
       </div>
     </div>
@@ -1018,7 +1040,7 @@ In UniBasic, programs pull in `$INCLUDE` headers full of constants and aliases d
         <span class="text-xs font-mono text-zinc-500">PROGRAM.B</span>
       </div>
       <div class="bg-zinc-900 text-zinc-100 p-3 rounded-lg font-mono text-xs overflow-x-auto">
-        <div><span class="text-amber-400 font-semibold">$INCLUDE</span> <span class="text-sky-300">INC.BP</span> <span class="text-emerald-300">APP.CONSTANTS</span></div>
+        <div><span class="text-amber-400 font-semibold">$INCLUDE</span> <span class="text-sky-300">INCLUDE</span> <span class="text-emerald-300">COMMON.CONSTANTS</span></div>
         <div class="text-zinc-500 text-[11px] mt-1">// Inlines identical 4 equates into Program B AST</div>
       </div>
     </div>
@@ -1063,14 +1085,15 @@ application {
 
 With G1 garbage collection, `-XX:+UseStringDeduplication` scans in the background during GC pauses, spots separate `String` objects with identical characters, and points their internal `byte[]` arrays to a single shared copy.
 
-### 3. Single-Pass Consumption & One AST Version in SEMA
-Holding earlier versions of data after a stage finishes also pins hundreds of megabytes unnecessarily:
+### 3. Releasing Inlined Source Text as Files Are Parsed (`TranspileableSources`)
+Because `SourceDiscovery` resolves `$INCLUDE` directives upfront, its output holds the expanded source text for all 14,000+ files at once.
 
-* **Dropping raw source text (`TranspileableSources`):** When discovery scans 14,000 files and inlines their `$INCLUDE` files, `TranspileableSources` removes each entry from its map inside `next()`:
+If the parsing loop kept that entire map intact while building 14,000 ASTs, **all raw inlined source text and all 14,000 ASTs would stay in RAM at the same time**. Instead, `TranspileableSources` wraps that map in a one-shot `Iterator` whose `next()` deletes each entry as soon as it hands the file to the parser:
 
 ```java
 public final class TranspileableSources implements Iterator<SourceFile> {
 
+    // File path -> full inlined UniBasic source text not yet handed to the parser
     private final Map<Path, String> remaining;
 
     @Override
@@ -1082,15 +1105,27 @@ public final class TranspileableSources implements Iterator<SourceFile> {
     public SourceFile next() {
         Iterator<Map.Entry<Path, String>> files = remaining.entrySet().iterator();
         Map.Entry<Path, String> next = files.next();
-        files.remove(); // Detach to make inlined source text eligible for GC immediately
+        files.remove(); // Drop from the backing map as soon as this file is handed to the parser
         return new SourceFile(next.getKey(), next.getValue());
     }
 }
 ```
 
-Once parsing finishes on a file and builds its initial AST, GC can reclaim the raw source text right away.
+The pipeline consumes `TranspileableSources` one file at a time:
 
-* **Replacing programs in place during SEMA (`SemanticAnalyser`):** Each top-level SEMA step updates the list via `programs.replaceAll(...)` instead of returning a brand-new `List<UnibasicProgram>` per pass. Keeping a fresh list per pass would leave three or four older versions of all 14,000 ASTs alive until type stamping finishes, pushing heap usage above 2 GB instead of roughly 1.2 GB. With `replaceAll()`, only one version of each program remains reachable at a time.
+```java
+// Note: Code trimmed for brevity
+while (sources.hasNext()) {
+    SourceFile sourceFile = sources.next(); // Removed from TranspileableSources.remaining
+    UnibasicProgram program = parse(sourceFile);
+    parsed.add(new UnibasicProgramFile(sourceFile.path(), program));
+    // sourceFile leaves scope here, so GC can collect its inlined source text right away
+}
+```
+
+As each file finishes parsing into an AST, nothing retains a reference to its inlined text, letting GC reclaim that memory incrementally before SEMA even begins.
+
+With these three changes in place, full-repository transpilation across all 14,000+ files runs comfortably under a **2 GB max heap**, without giving up heap-allocated Java records or AST immutability.
 
 ---
 
@@ -1098,7 +1133,7 @@ Once parsing finishes on a file and builds its initial AST, GC can reclaim the r
 
 <div class="not-prose my-8 rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4 sm:p-5 font-sans shadow-xs space-y-2.5">
   <div class="flex items-center justify-between px-1 pb-1 text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-500">
-    <span>Pipeline Stage &amp; Production Hurdle</span>
+    <span>Pipeline Stage &amp; Enterprise Hurdle</span>
     <span class="hidden sm:inline">Architectural Mechanism</span>
   </div>
   <div class="rounded-xl border border-sky-200/80 bg-white p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
@@ -1144,7 +1179,7 @@ Once parsing finishes on a file and builds its initial AST, GC can reclaim the r
     <div class="md:col-span-5">
       <div class="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/70 mb-1.5">Stage 6 · Fact Promotion</div>
       <div class="font-bold text-sm text-zinc-900">JVM (method) 64 KB Bytecode Limit</div>
-      <div class="text-xs text-zinc-500 mt-0.5">Six 8,000+ line routines without labels exceed the JVM method bytecode ceiling.</div>
+      <div class="text-xs text-zinc-500 mt-0.5">Seven 8,000+ line routines without labels exceed the JVM method bytecode ceiling.</div>
     </div>
     <div class="hidden md:flex md:col-span-1 justify-center text-emerald-400">
       <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"></path></svg>
@@ -1176,7 +1211,7 @@ Once parsing finishes on a file and builds its initial AST, GC can reclaim the r
       <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"></path></svg>
     </div>
     <div class="md:col-span-6 rounded-lg bg-rose-50/50 border border-rose-100 px-3.5 py-2.5 text-xs text-zinc-700 leading-relaxed">
-      <code class="font-mono font-semibold text-rose-900">EquateInterner</code> + <code class="font-mono font-semibold text-rose-900">TranspileableSources</code> + SEMA <code class="font-mono font-semibold text-rose-900">replaceAll()</code> + <code class="font-mono font-semibold text-rose-900">-XX:+UseStringDeduplication</code>
+      <code class="font-mono font-semibold text-rose-900">EquateInterner</code> + <code class="font-mono font-semibold text-rose-900">TranspileableSources</code> + <code class="font-mono font-semibold text-rose-900">-XX:+UseStringDeduplication</code>
     </div>
   </div>
 </div>
@@ -1258,7 +1293,7 @@ Because our pipeline strictly separates **Source AST** analysis (SEMA) from **Ta
       <div class="text-xs text-zinc-500 mt-0.5 leading-relaxed">Across 130,000+ labels, rewritten before Stage 5 into structured Java control flow.</div>
     </div>
     <div class="rounded-xl border border-zinc-200/80 bg-white p-4 sm:col-span-2 lg:col-span-2">
-      <div class="text-2xl font-mono font-bold text-amber-700">6 Monoliths &lt; 64 KB</div>
+      <div class="text-2xl font-mono font-bold text-amber-700">7 Monoliths &lt; 64 KB</div>
       <div class="text-xs font-semibold text-zinc-800 mt-1">JVM (method) Bytecode Limit Partitioning</div>
       <div class="text-xs text-zinc-500 mt-0.5 leading-relaxed">8,000+ line label-less routines automatically sliced into <code class="font-mono text-[11px] bg-zinc-100 px-1 rounded">&lt; 23 KB</code> chained methods so every generated class passes <code class="font-mono text-[11px] bg-zinc-100 px-1 rounded">javac</code>.</div>
     </div>
