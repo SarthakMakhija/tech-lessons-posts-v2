@@ -45,7 +45,7 @@ If the transpiler emitted bare Java for this single assignment, every field acce
 Instead, the transpiler turns that assignment into a single runtime call:
 
 ```java
-record = UnibasicRuntime.set(record, UnibasicValue.from(1), UnibasicValue.from(2), UnibasicValue.from("PROCESSED"));
+record = UnibasicArrayRuntime.set(record, UnibasicValue.from(1), UnibasicValue.from(2), UnibasicValue.from("PROCESSED"));
 ```
 
 The runtime library handles the complexity, keeping the generated Java clean, readable, and idiomatic.
@@ -221,14 +221,8 @@ By using syntax anchors instead of type guessing, the transpiler guarantees pred
 Because almost every UniBasic variable binds to `UnibasicValue`, this single class carries UniBasic's dynamic rules. Instead of keeping separate `String` and `BigDecimal` fields that can drift out of sync, `UnibasicValue` stores one `String content` (`null` until assigned, which reads as `""` everywhere) and interprets it on demand:
 
 ```java
-// Note: Helper normalization and division methods trimmed for brevity
 public class UnibasicValue {
-    private static final Pattern NUMERIC_TEXT = Pattern.compile("[+-]?(\\d+\\.?\\d*|\\.\\d+)");
-    private String content; // null while unassigned
-
-    public UnibasicValue add(UnibasicValue arg) {
-        return from(numericValueOf(content()).add(numericValueOf(normalize(arg))));
-    }
+    private String content; // null while unassigned; reads as ""
 
     private int compareTo(UnibasicValue arg) {
         String ownContent = content();
@@ -239,26 +233,14 @@ public class UnibasicValue {
         return ownContent.compareTo(otherContent);
     }
 
-    public boolean isTruthy() {
-        String ownContent = content();
-        if (isNumeric(ownContent)) {
-            return new BigDecimal(ownContent).signum() != 0;
-        }
-        return !ownContent.isEmpty();
-    }
-
-    public void set(UnibasicValue arg) {
-        content = normalize(arg);
-    }
+    // add, subtract, multiply, divide, isTruthy, set, ...
 }
 ```
 
-Four UniBasic behaviors fall directly out of this compact design:
+All core UniBasic behaviors fall out of interpreting that single `content` field on demand:
 
-* **String-number duality with exact `BigDecimal` math:** Arithmetic coerces empty or non-numeric strings to `0` (`add`, `subtract`, `multiply`, with `divide` rounding half-up to four decimal places to match UniBasic's default `PRECISION`).
-* **Numeric vs. lexicographic comparisons:** If both operands match `NUMERIC_TEXT`, `compareTo` compares them numerically (`"007"` equals `7`); otherwise it compares strings directly (`""` does *not* equal `0`).
-* **UniBasic truthiness (`isTruthy`):** Non-zero numbers (`"1"`, `"-3"`) and non-empty strings (`"ABC"`) are truthy; `0`, `"0.0"`, and `""` are falsy.
-* **Pass-by-reference mutation (`set`):** Assigning to a subroutine parameter mutates `content` inside the shared `UnibasicValue` instance in place rather than rebinding a local Java reference, keeping changes visible outside the subroutine.
+* **Numeric vs. text comparisons (`compareTo`):** Numeric values compare numerically (`"007"` equals `7`), while non-numeric values compare lexicographically (`""` does *not* equal `0`).
+* **Math, truthiness, and pass-by-reference updates:** `BigDecimal` arithmetic, truthiness (`0`, `"0.0"`, and `""` are falsy), and `.set(...)` mutations all operate directly on `content`.
 
 ---
 
@@ -282,7 +264,7 @@ Parsed as <code class="font-mono text-zinc-800 dark:text-zinc-200">Expression.Fu
 <div><span class="text-zinc-400">Source:</span> DCOUNT(REC, ",")</div>
 <div class="text-zinc-400">Target:</div>
 <div class="pl-2 leading-snug text-sky-900 dark:text-sky-300">
-UnibasicRuntime<br/>
+UnibasicArrayRuntime<br/>
 &nbsp;&nbsp;.countDelimitedValues(...)
 </div>
 </div>
@@ -324,7 +306,7 @@ First-class statements for string transformations, data mutations, and file acce
 <div><span class="text-zinc-400">Source:</span> CONVERT "," TO "|" IN REC</div>
 <div class="text-zinc-400">Target:</div>
 <div class="pl-2 leading-snug text-indigo-900 dark:text-indigo-300">
-UnibasicRuntime<br/>
+UnibasicStringRuntime<br/>
 &nbsp;&nbsp;.replaceCharacters(...)
 </div>
 </div>
@@ -351,11 +333,11 @@ public final class RuntimeCallMappings {
     static {
         Map<StandardLibraryFunction, RuntimeTarget> map = new EnumMap<>(StandardLibraryFunction.class);
 
-        map.put(DCOUNT,  new RuntimeTarget(RuntimeClass.UNIBASIC_RUNTIME, "countDelimitedValues", JavaType.UNIBASIC_VALUE));
-        map.put(SPACE,   new RuntimeTarget(RuntimeClass.UNIBASIC_RUNTIME, "addSpace",             JavaType.UNIBASIC_VALUE));
-        map.put(TRIM,    new RuntimeTarget(RuntimeClass.UNIBASIC_RUNTIME, "trimAll",              JavaType.UNIBASIC_VALUE));
-        map.put(TRIMB,   new RuntimeTarget(RuntimeClass.UNIBASIC_RUNTIME, "backwardTrim",         JavaType.UNIBASIC_VALUE));
-        map.put(TRIMF,   new RuntimeTarget(RuntimeClass.UNIBASIC_RUNTIME, "forwardTrim",          JavaType.UNIBASIC_VALUE));
+        map.put(DCOUNT,  new RuntimeTarget(RuntimeClass.UNIBASIC_ARRAY_RUNTIME,  "countDelimitedValues", JavaType.UNIBASIC_VALUE));
+        map.put(SPACE,   new RuntimeTarget(RuntimeClass.UNIBASIC_STRING_RUNTIME, "addSpace",             JavaType.UNIBASIC_VALUE));
+        map.put(TRIM,    new RuntimeTarget(RuntimeClass.UNIBASIC_STRING_RUNTIME, "trimAll",              JavaType.UNIBASIC_VALUE));
+        map.put(TRIMB,   new RuntimeTarget(RuntimeClass.UNIBASIC_STRING_RUNTIME, "backwardTrim",         JavaType.UNIBASIC_VALUE));
+        map.put(TRIMF,   new RuntimeTarget(RuntimeClass.UNIBASIC_STRING_RUNTIME, "forwardTrim",          JavaType.UNIBASIC_VALUE));
 
         MAPPINGS = Collections.unmodifiableMap(map);
     }
@@ -367,7 +349,7 @@ public final class RuntimeCallMappings {
 }
 ```
 
-Whenever a program calls `TOTAL = DCOUNT(RECORD, DELIM)`, the transpiler looks up `DCOUNT` via `RuntimeCallMappings.lookup(DCOUNT)` and produces a direct call to `UnibasicRuntime.countDelimitedValues(record, delim)`.
+Whenever a program calls `TOTAL = DCOUNT(RECORD, DELIM)`, the transpiler looks up `DCOUNT` via `RuntimeCallMappings.lookup(DCOUNT)` and produces a direct call to `UnibasicArrayRuntime.countDelimitedValues(record, delim)`.
 
 ### 2. Operations on `UnibasicValue`: Dynamic Instance Methods
 
@@ -414,7 +396,7 @@ result = UnibasicValue.from("100").add(UnibasicValue.from(5));
 ### 3. Language Statements: Transforming First-Class Keywords
 
 UniBasic has built-in statements for operations that Java handles through libraries:
-* **String and Delimiter Transformations:** Statements like `CONVERT "," TO "|" IN CUSTOMER.RECORD` modify string characters and delimited values directly.
+* **Character Replacement Transformations:** Statements like `CONVERT "," TO "|" IN CUSTOMER.RECORD` replace characters directly in a variable's string content.
 * **Database and File Operations:** Statements like `OPEN "CUSTOMERS" TO F.CUSTOMERS ELSE ...` open file tables and bind handles conditionally.
 * **Dynamic Array Mutations:** Statements like `INS`, `DEL`, and `LOCATE` edit multi-value strings in place.
 
@@ -422,7 +404,7 @@ Java has no built-in keywords for character conversion or file handle binding. T
 
 ```java
 // Emitted Java Target for CONVERT:
-customerRecord = UnibasicRuntime.replaceCharacters(customerRecord, UnibasicValue.from(","), UnibasicValue.from("|"));
+customerRecord = UnibasicStringRuntime.replaceCharacters(customerRecord, UnibasicValue.from(","), UnibasicValue.from("|"));
 
 // Emitted Java Target for OPEN:
 fCustomers = UnibasicFileRuntime.openFile(UnibasicValue.from("CUSTOMERS"));
@@ -523,7 +505,7 @@ new Statement.Assignment(
 
 Before transforming to Java, the Source AST goes through Semantic Analysis (SEMA). SEMA runs cross-program checks and adds facts to the AST that the parser cannot see from syntax alone:
 
-* **Variable Scope and Symbol Resolution:** SEMA determines whether an identifier is a local variable, a subroutine parameter, or a shared memory cell.
+* **Equate and `DIM` Resolution:** SEMA substitutes `EQUATE` constants, resolves aliases to dimensioned arrays (`DIM`), and distinguishes array accesses from plain variables.
 * **COMMON Block Resolution:** UniBasic programs share state across subroutines using `COMMON` blocks (for example, `COMMON /GNM/ GNM.MESSAGE` or an unnamed `COMMON BATCH.NAME, CRP.AXN`). Because separate files share a `COMMON` block **by slot position** rather than by variable name, SEMA resolves each declaration's slot index and rewrites reads and writes into runtime calls. Here is a minimal example directly from our integration tests (`CommonIntegrationTest`):
 
 ```basic
@@ -552,7 +534,7 @@ UnibasicTerminalRuntime.println(UnibasicRuntime.getCommon(UnibasicValue.from("CR
 
 Named blocks (such as `COMMON /GNM/ GNM.MESSAGE`) follow the exact same positional mechanism through `UnibasicSessionRuntime.setCommon(UnibasicValue.from("GNM"), UnibasicValue.from("GNM.MESSAGE"), UnibasicValue.from(1), ...)`.
 
-* **Reference Cell Inference:** SEMA checks subroutine signatures across the codebase to find which arguments are modified inside subroutines, marking those variables to use `Var<T>` reference cell wrappers.
+* **Cross-Program Type Stamping and Call Arity Alignment:** SEMA propagates non-default types (`DIM` arrays, `EXECUTE ... CAPTURING` results) across subroutine call boundaries (`TypePropagationCollector`), stamps each identifier with its resolved `UnibasicType` (`TypeStampingRewriter`), and aligns mismatched call and subroutine argument counts (`CallArityCollector`, `ArityMismatchRewriter`, `CallArityPaddingRewriter`).
 
 ### 3. Transformers: Transforming into Target AST with Runtime Calls
 
@@ -577,14 +559,14 @@ In UniBasic, `CONVERT` replaces characters in a variable in place. The parser pr
 new Statement.Convert(
     new Expression.StringLiteral(","),
     new Expression.StringLiteral("|"),
-    Expression.Identifier.of("CUSTOMER.RECORD")
+    "CUSTOMER.RECORD"
 );
 ```
 
 To translate this into Java, the transpiler turns the source statement into a Java assignment that saves the runtime call's return value. The Java output we want is:
 
 ```java
-customerRecord = UnibasicRuntime.replaceCharacters(customerRecord, UnibasicValue.from(","), UnibasicValue.from("|"));
+customerRecord = UnibasicStringRuntime.replaceCharacters(customerRecord, UnibasicValue.from(","), UnibasicValue.from("|"));
 ```
 
 <div class="not-prose my-6 rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-5 font-sans space-y-2.5">
@@ -604,7 +586,7 @@ In the Target AST, this transformed statement is represented as a `Statement.Ass
 new Statement.Assignment(
     Expression.Identifier.of("customerRecord"),
     new Expression.RuntimeCall(
-        "UnibasicRuntime",
+        "UnibasicStringRuntime",
         "replaceCharacters",
         List.of(
             Expression.Identifier.of("customerRecord"),
@@ -620,7 +602,7 @@ While this is the target representation the code emitter needs to generate Java 
 
 ---
 
-## Why Candidate Abstractions?
+## Decoupling Transformers with Runtime Call Candidates
 
 Built-in functions like `DCOUNT` and `COUNT` map cleanly through `RuntimeCallMappings` because they are simple function-to-function translations.
 
@@ -639,7 +621,7 @@ public Statement transform(Statement statement) {
     
     // The transformer manually hardcodes the runtime target:
     Expression convertCall = new Expression.RuntimeCall(
-        "com.unibasictojava.runtime.UnibasicRuntime",
+        "com.unibasic.runtime.UnibasicStringRuntime",
         "replaceCharacters",
         adapt(convertStatement.variable(), convertStatement.search(), convertStatement.replace()),
         JavaType.UNIBASIC_VALUE
@@ -652,13 +634,12 @@ public Statement transform(Statement statement) {
 At first glance, this looks simple. But in a production transpiler with over 40 statement and operator transformers (for string conversions, field extraction, dynamic insertions, file reads, and matrix reads), this creates two serious problems:
 
 1. **Runtime Call Details Get Scattered Across Transformers:**
-   Target class names (`"UnibasicRuntime"`), method names (`"replaceCharacters"`, `"insertIntoDynamicArray"`, `"get"`), argument order, and return types get duplicated across dozens of files. If the structure of a runtime call changes, you have to update every transformer. A transformer should only convert its source AST node, not assemble runtime calls by hand.
+   Target class names (`"UnibasicStringRuntime"`), method names (`"replaceCharacters"`, `"insertIntoDynamicArray"`, `"get"`), argument order, and return types get duplicated across dozens of files. If the structure of a runtime call changes, you have to update every transformer. A transformer should only convert its source AST node, not assemble runtime calls by hand.
 
-2. **We Cannot Generate Runtime Stubs:**
-   This is the bigger issue. When runtime calls are hidden as raw strings inside transformer methods, :h[**there is no central catalog that tooling can read**].
-   In a large migration, transpiler engineers and runtime engineers work in parallel. How does the runtime team know which classes, methods, parameter types, and overloads to implement?
-   With hardcoded strings, they cannot. You cannot scan the codebase to generate `UnibasicRuntime.java` because the required signatures are buried inside transformer methods.
-   The runtime team is blocked, forced to read transpiler code by hand or wait for test failures. Contract-first development becomes impossible.
+2. **We Cannot Generate Runtime Stubs Automatically:**
+   This is the bigger issue. In a large migration, transpiler engineers and runtime engineers work in parallel, and the runtime team needs to know which classes, method names, and parameter counts to implement.
+   When runtime calls live inside 40+ separate `transform(...)` methods as plain `new Expression.RuntimeCall(...)` calls, :h[**there is no single list of runtime signatures in code that a build tool can inspect**]. Our stub generator (`RuntimeStubGenerator`) cannot scan one file with Java reflection to generate stub classes like `UnibasicStringRuntime.java`, because the method signatures are buried inside transformer bodies.
+   Instead of generating stubs upfront, the runtime team is forced to read dozens of transformer files by hand or wait for generated Java code to fail compilation.
 
 ### Option 2: Centralized Candidates (`EligibleForRuntimeCall`)
 
@@ -694,7 +675,7 @@ public final class RuntimeCallCandidates {
 
         @Override
         public RuntimeTarget runtimeTarget() {
-            return new RuntimeTarget(RuntimeClass.UNIBASIC_RUNTIME, "replaceCharacters", JavaType.UNIBASIC_VALUE);
+            return new RuntimeTarget(RuntimeClass.UNIBASIC_STRING_RUNTIME, "replaceCharacters", JavaType.UNIBASIC_VALUE);
         }
 
         @Override
@@ -728,7 +709,7 @@ public final class ConvertTransformer extends Transformer {
     public Statement transform(com.unibasictojava.transpiler.source.ast.Statement statement) {
         Convert convertStatement = (Convert) statement;
 
-        Identifier rewrittenVariable = (Identifier) this.applyRules(convertStatement.variable());
+        Identifier rewrittenVariable = (Identifier) this.applyRules(Identifier.of(convertStatement.variable()));
         com.unibasictojava.transpiler.source.ast.Expression rewrittenSearch = this.applyRules(convertStatement.search());
         com.unibasictojava.transpiler.source.ast.Expression rewrittenReplace = this.applyRules(convertStatement.replace());
 
@@ -808,7 +789,7 @@ Contract-First Stub Generation Workflow
 <div class="text-[11px] font-mono font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider mb-1">Stub Generator</div>
 <div class="text-sm font-bold text-zinc-900 dark:text-zinc-100 mb-2">RuntimeStubGenerator</div>
 <p class="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-Inspects records via Java reflection, extracts parameter overloads, and emits compilable Java stub source files (<code class="font-mono text-zinc-800 dark:text-zinc-200">UnibasicRuntime.java</code>, <code class="font-mono text-zinc-800 dark:text-zinc-200">UnibasicValue.java</code>).
+Inspects records via Java reflection, extracts parameter overloads, and emits compilable Java stub source files (<code class="font-mono text-zinc-800 dark:text-zinc-200">UnibasicStringRuntime.java</code>, <code class="font-mono text-zinc-800 dark:text-zinc-200">UnibasicArrayRuntime.java</code>, <code class="font-mono text-zinc-800 dark:text-zinc-200">UnibasicValue.java</code>).
 </p>
 </div>
 
@@ -826,25 +807,32 @@ Inspects records via Java reflection, extracts parameter overloads, and emits co
 
 ### How Automated Stub Generation Works
 
-We built a dedicated code generation tool inside our repository: `RuntimeStubGenerator`.
+We exposed `RuntimeStubGenerator` as a dedicated Gradle task in our `tools` module:
 
-Instead of maintaining stubs by hand, the generator uses Java reflection to inspect the candidate and mapping definitions:
+```bash
+./gradlew :tools:generateRuntimeStubs
+```
+
+Running that Gradle command executes `RuntimeStubGenerator` and writes all generated Java stub files into `tools/build/generated-stubs/`. Instead of maintaining stubs by hand, the generator uses Java reflection to inspect the candidate and mapping definitions in four steps:
 
 1. **Inspecting Candidate Records (`RuntimeCandidatesInspector`):** Scans all inner records implementing `EligibleForRuntimeCall` in `RuntimeCallCandidates.class`, instantiating each candidate with placeholder arguments to read its target signature, argument counts, and optional overload metadata.
 2. **Inspecting Built-In Function Mappings (`RuntimeMappingsInspector`):** Iterates through every entry in `RuntimeCallMappings`, extracting method names, parameter arities, and min/max argument ranges.
 3. **Merging Method Descriptors:** Combines the inspected methods, deduplicating identical signatures across candidates and generating overloaded methods for optional parameters.
-4. **Emitting Stub Classes:** Automatically generates complete Java source files for stub classes (`UnibasicRuntime.java`, `UnibasicValue.java`, `UnibasicGetResult.java`, and others):
+4. **Emitting Stub Classes:** Automatically generates complete Java source files for stub classes (`UnibasicStringRuntime.java`, `UnibasicArrayRuntime.java`, `UnibasicValue.java`, `UnibasicGetResult.java`, and others):
 
 ```java
-// Automatically generated stub emitted by RuntimeStubGenerator:
-package com.unibasictojava.runtime;
+// Automatically generated stubs emitted by RuntimeStubGenerator:
+package com.unibasic.runtime;
 
-public final class UnibasicRuntime {
+public final class UnibasicStringRuntime {
 
     // Generated from ConvertCandidate:
     public static UnibasicValue replaceCharacters(UnibasicValue arg1, UnibasicValue arg2, UnibasicValue arg3) {
         throw new UnsupportedOperationException();
     }
+}
+
+public final class UnibasicArrayRuntime {
 
     // Generated from FieldAccessCandidate:
     public static UnibasicValue get(UnibasicValue arg1, UnibasicValue arg2) {
