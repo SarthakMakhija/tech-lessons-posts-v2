@@ -32,7 +32,7 @@ In UniBasic systems, code reuse came from include files (`INCLUDE` or `$INCLUDE`
 
 Because UniBasic has no native module system or namespace isolation, a file cannot be parsed on its own until all of its include files are resolved.
 
-Our transpiler handles this upfront during **Source Discovery**, recursively resolving each include directive and pasting the referenced file contents directly into the program source.
+Our transpiler handles this upfront during [**Source Discovery**](/en/blog/inside_a_transpiler_architecture/#stage-1-source-discovery), recursively resolving each include directive and pasting the referenced file contents directly into the program source.
 
 <div class="not-prose my-8 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950 font-sans">
 <div class="border-b border-zinc-200 bg-zinc-50 px-4 py-2.5 text-xs font-semibold text-zinc-600 dark:border-zinc-850 dark:bg-zinc-900 dark:text-zinc-400">
@@ -202,7 +202,15 @@ Looking at line 5 does not help: `RETURN` is valid UniBasic syntax. The stack tr
 
 `LoopParser` never closed: it invoked `AssignmentParser` on line 4, which failed at `RETURN` on line 5 because no assignment operator (`=`) followed.
 
-In a 4,000-line inlined file with nested loops and conditionals, finding this bug with a step debugger is slow and frustrating.
+In a 4,000-line inlined file with nested loops and conditionals, finding this bug with a step debugger is slow and frustrating. And during batch runs across 14,000 files, attaching a debugger for every syntax failure is not practical.
+
+### What We Actually Needed to Solve
+
+Before jumping to a design, we wrote down the exact problem we were trying to solve. A Java stack trace only tells you *where* parsing stopped. To pinpoint *where parsing went wrong* in seconds, we needed diagnostics that answer three questions whenever a `ParseException` happens:
+
+1. **What was still open?** Which enclosing statement parsers (`ProgramParser`, `LoopParser`, `IfParser`) were active on the call chain when the crash occurred?
+2. **Where did each parser start and stop?** For every statement parser that ran before the failure, which exact line and token did it enter on, and which token did it consume last?
+3. **Zero boilerplate inside parsers:** Individual statement parsers (`IfParser`, `LoopParser`, `AssignmentParser`) should not pass logging contexts or write manual trace calls, and capturing this context cannot slow down happy-path parsing across 14,000 files.
 
 ---
 
@@ -231,35 +239,73 @@ This parent-child tree works just like **distributed tracing** (such as OpenTele
 
 In our parser, the model is the same:
 * Span length is measured not in milliseconds, but in **token cursor movement**.
-* Each statement parser call is a **Span**: it records the parser class, nesting depth, start token, and end token.
-* The ordered list of spans for a program forms a **Trace**.
+* **Each statement parser call** is a **Span**: it records the parser class, nesting depth, start token, and end token.
+* The **ordered list of spans for a program** forms a **Trace**.
 
 Here is how that hierarchical relationship looks visually across nested statement parsers:
 
-<div class="not-prose my-8 overflow-hidden rounded-xl border border-zinc-200 bg-white font-mono text-xs sm:text-sm shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-<div class="border-b border-zinc-200 bg-zinc-50 px-4 py-2.5 text-xs font-semibold text-zinc-600 dark:border-zinc-850 dark:bg-zinc-900 dark:text-zinc-400 font-sans">
-Hierarchical Parser Spans
-</div>
-<div class="p-5 space-y-1.5 leading-relaxed">
+<div class="not-prose my-8 overflow-hidden rounded-xl border border-indigo-200/80 bg-white text-xs sm:text-sm shadow-sm dark:border-indigo-900/60 dark:bg-zinc-950 font-sans">
+<div class="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 bg-indigo-50/70 px-4 py-2.5 dark:border-indigo-900/50 dark:bg-indigo-950/40">
 <div class="flex items-center gap-2">
-<span class="inline-flex items-center rounded-md border border-purple-200 bg-purple-50 px-2.5 py-0.5 font-semibold text-purple-700 dark:border-purple-900/50 dark:bg-purple-950/60 dark:text-purple-300">IfParser</span>
-<span class="text-zinc-400 dark:text-zinc-500 font-bold">:</span>
-<span class="rounded bg-zinc-100 px-2 py-0.5 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">[line 1, IF] → [line 4, END]</span>
+<span class="rounded bg-indigo-600 px-2 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wider text-white">Trace</span>
+<span class="font-semibold text-zinc-900 dark:text-zinc-100">Complete parse record for the program (<code class="font-mono text-xs">ParserTrace</code>)</span>
 </div>
-<div class="text-zinc-300 dark:text-zinc-700 pl-4 font-bold select-none">│</div>
-<div class="flex items-center gap-2 pl-4">
-<span class="text-zinc-400 dark:text-zinc-600 font-bold select-none">├──</span>
-<span class="inline-flex items-center rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 font-semibold text-sky-700 dark:border-sky-900/50 dark:bg-sky-950/60 dark:text-sky-300">AssignmentParser</span>
-<span class="text-zinc-400 dark:text-zinc-500 font-bold">:</span>
-<span class="rounded bg-zinc-100 px-2 py-0.5 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">[line 2, X] → [line 3, Y]</span>
+<span class="font-mono text-[11px] text-indigo-700 dark:text-indigo-300">3 Spans · Tokens Line 1 → Line 4</span>
 </div>
-<div class="text-zinc-300 dark:text-zinc-700 pl-4 font-bold select-none">│</div>
-<div class="flex items-center gap-2 pl-4">
-<span class="text-zinc-400 dark:text-zinc-600 font-bold select-none">└──</span>
-<span class="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/60 dark:text-emerald-300">AssignmentParser</span>
-<span class="text-zinc-400 dark:text-zinc-500 font-bold">:</span>
-<span class="rounded bg-zinc-100 px-2 py-0.5 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">[line 3, Y] → [line 4, END]</span>
+<div class="p-4 sm:p-5 space-y-3">
+<div class="grid grid-cols-12 items-end text-[11px] font-mono border-b border-zinc-100 dark:border-zinc-800 pb-2">
+<div class="col-span-5 sm:col-span-4 text-zinc-400">Span (depth · parser)</div>
+<div class="col-span-7 sm:col-span-8 grid grid-cols-4 gap-1 text-center">
+<div class="rounded bg-zinc-100 dark:bg-zinc-900 px-1 py-1"><div class="text-[10px] text-zinc-400">Line 1</div><div class="text-zinc-800 dark:text-zinc-200 font-semibold truncate">IF P &gt; Q THEN</div></div>
+<div class="rounded bg-zinc-100 dark:bg-zinc-900 px-1 py-1"><div class="text-[10px] text-zinc-400">Line 2</div><div class="text-zinc-800 dark:text-zinc-200 font-semibold truncate">X = 10</div></div>
+<div class="rounded bg-zinc-100 dark:bg-zinc-900 px-1 py-1"><div class="text-[10px] text-zinc-400">Line 3</div><div class="text-zinc-800 dark:text-zinc-200 font-semibold truncate">Y = 20</div></div>
+<div class="rounded bg-zinc-100 dark:bg-zinc-900 px-1 py-1"><div class="text-[10px] text-zinc-400">Line 4</div><div class="text-zinc-800 dark:text-zinc-200 font-semibold truncate">END</div></div>
 </div>
+</div>
+<div class="grid grid-cols-12 items-center gap-2 rounded-lg border border-purple-200/80 bg-purple-50/40 p-2.5 dark:border-purple-900/50 dark:bg-purple-950/20">
+<div class="col-span-5 sm:col-span-4 flex flex-wrap items-center gap-1.5 font-mono text-xs">
+<span class="rounded bg-purple-600 px-1.5 py-0.5 text-[10px] font-bold text-white">Span #0</span>
+<span class="font-semibold text-purple-900 dark:text-purple-200">IfParser</span>
+<span class="text-[11px] text-zinc-500">depth 0</span>
+</div>
+<div class="col-span-7 sm:col-span-8">
+<div class="rounded-md bg-purple-100 dark:bg-purple-900/60 border border-purple-300/80 dark:border-purple-700 px-2.5 py-1 font-mono text-[11px] text-purple-900 dark:text-purple-100 flex items-center justify-between">
+<span>[line 1, IF]</span>
+<span>→</span>
+<span>[line 4, END]</span>
+</div>
+</div>
+</div>
+<div class="grid grid-cols-12 items-center gap-2 rounded-lg border border-sky-200/80 bg-sky-50/40 p-2.5 dark:border-sky-900/50 dark:bg-sky-950/20">
+<div class="col-span-5 sm:col-span-4 flex flex-wrap items-center gap-1.5 pl-3 font-mono text-xs">
+<span class="text-zinc-400 select-none">└─</span>
+<span class="rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold text-white">Span #1</span>
+<span class="font-semibold text-sky-900 dark:text-sky-200">AssignmentParser</span>
+<span class="text-[11px] text-zinc-500">depth 1</span>
+</div>
+<div class="col-span-7 sm:col-span-8 grid grid-cols-4">
+<div class="col-start-2 col-span-2 rounded-md bg-sky-100 dark:bg-sky-900/60 border border-sky-300/80 dark:border-sky-700 px-2 py-1 font-mono text-[11px] text-sky-900 dark:text-sky-100 text-center truncate">
+[line 2, X] → [line 3, Y]
+</div>
+</div>
+</div>
+<div class="grid grid-cols-12 items-center gap-2 rounded-lg border border-emerald-200/80 bg-emerald-50/40 p-2.5 dark:border-emerald-900/50 dark:bg-emerald-950/20">
+<div class="col-span-5 sm:col-span-4 flex flex-wrap items-center gap-1.5 pl-3 font-mono text-xs">
+<span class="text-zinc-400 select-none">└─</span>
+<span class="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">Span #2</span>
+<span class="font-semibold text-emerald-900 dark:text-emerald-200">AssignmentParser</span>
+<span class="text-[11px] text-zinc-500">depth 1</span>
+</div>
+<div class="col-span-7 sm:col-span-8 grid grid-cols-4">
+<div class="col-start-3 col-span-2 rounded-md bg-emerald-100 dark:bg-emerald-900/60 border border-emerald-300/80 dark:border-emerald-700 px-2 py-1 font-mono text-[11px] text-emerald-900 dark:text-emerald-100 text-center truncate">
+[line 3, Y] → [line 4, END]
+</div>
+</div>
+</div>
+</div>
+<div class="border-t border-zinc-200 bg-zinc-50/80 px-4 py-3 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-400 grid grid-cols-1 sm:grid-cols-2 gap-2">
+<div><strong class="text-zinc-900 dark:text-zinc-100">Single Span:</strong> One parser call (<code class="font-mono text-[11px]">Span #0</code>, <code class="font-mono text-[11px]">#1</code>, or <code class="font-mono text-[11px]">#2</code>) with its depth and token range.</div>
+<div><strong class="text-zinc-900 dark:text-zinc-100">Full Trace:</strong> This entire outer container holding all spans captured for the file in order.</div>
 </div>
 </div>
 
@@ -360,7 +406,7 @@ public class IfParser {
 }
 ```
 
-Repeating that across 60+ statement parsers would clutter grammar rules, risk missed `closeSpan` calls, and tie every parser class to the tracing subsystem.
+Repeating that across all statement parsers would clutter grammar rules, risk missed `closeSpan` calls, and tie every parser class to the tracing subsystem.
 
 Instead, we built tracing right into the **modular statement registry** introduced in [Pillar 1](/en/blog/inside_a_transpiler_foundations/#12-composable-statement-dispatch-parsers--transformers).
 
