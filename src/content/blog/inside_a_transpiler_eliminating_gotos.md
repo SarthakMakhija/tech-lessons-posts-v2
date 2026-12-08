@@ -51,7 +51,7 @@ RETURN
 ```
 
 ### Pattern 2: Skipping to the Next Loop Iteration (Label Before `NEXT` or `REPEAT`)
-Because older MultiValue dialects had no `CONTINUE` keyword, developers placed a numbered label like `30` directly on the closing `NEXT` (or `REPEAT`) line and jumped to it to skip the rest of the current iteration. Here, `PAYMENTS<PAYMENT>` reads an entry from a delimited list, and **when it is empty, `GOTO 30` skips the addition and moves straight to the next `PAYMENT`**:
+Even though UniBasic has a `CONTINUE` statement, legacy programs frequently used `GOTO` for the same job: developers placed a numbered label like `30` directly on the closing `NEXT` (or `REPEAT`) line and jumped to it to skip the rest of the current iteration. Here, `PAYMENTS<PAYMENT>` reads an entry from a delimited list, and **when it is empty, `GOTO 30` skips the addition and moves straight to the next `PAYMENT`**:
 
 ```basic
 FOR PAYMENT = 1 TO 12
