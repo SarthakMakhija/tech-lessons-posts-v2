@@ -1,12 +1,12 @@
 ---
 author: "Sarthak Makhija"
 title: "Inside a Transpiler (Part 7): Transpiling at Enterprise Scale"
-description: "Solving 64 KB JVM bytecode limits (Code too large), ghost calls, cryptic naming, and Gradle module packaging across 14,000 legacy files."
+description: "Solving 64 KB JVM bytecode limits (Code too large), ghost calls, cryptic naming, Gradle module packaging, and heap pressure across 14,000 legacy files."
 pubDate: 2026-11-28
 weight: 7
 tags: ["Compiler", "Transpiler", "Java", "JVM", "Bytecode", "Legacy code", "Architecture", "Legacy Modernization"]
-draft: true
-comingSoon: true
+draft: false
+comingSoon: false
 caption: "Inside a Transpiler (Part 7): Transpiling at Enterprise Scale"
 ---
 
@@ -14,7 +14,7 @@ Toy transpiler demos make migration look simple. In a demo, you assume clean inp
 
 When migrating a thirty-year-old enterprise codebase with **more than 14,000 UniBasic files**, production breaks every single one of those assumptions.
 
-Before looking at how our architecture solved these problems, let's examine the five hardest hurdles we hit in production.
+Before looking at how our architecture solved these problems, let's examine the six hardest hurdles we hit in production.
 
 <div class="not-prose my-6 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs font-sans text-zinc-600 leading-relaxed">
   <strong class="text-zinc-900">Previously in Inside a Transpiler (Part 7 of 7):</strong> Beginning from the 7-stage pipeline in <a href="/en/blog/inside_a_transpiler_architecture/" class="underline text-zinc-800 hover:text-black">Part 1: Architecture</a> through <a href="/en/blog/inside_a_transpiler_eliminating_gotos/" class="underline text-zinc-800 hover:text-black">Part 3 (<code class="font-mono text-zinc-800">GOTO</code> elimination)</a> and <a href="/en/blog/inside_a_transpiler_parser_tracing/" class="underline text-zinc-800 hover:text-black">Part 6 (Parser Tracing)</a>, we now reach the final installment, where clean compiler design collides with real production messes across 14,000+ legacy files (<a href="/en/blog/inside_a_transpiler_introduction/#the-series-roadmap" class="underline text-zinc-800 hover:text-black">Series Roadmap</a>).
@@ -122,6 +122,16 @@ A simple transpiler writes every generated file into one flat package (`package 
 * **No team ownership:** Enterprise teams divide code by domain (`billing`, `customer`, `inventory`, `finance`). One flat package gives them no isolation or ownership boundaries.
 * **Hidden dependency cycles:** Without module boundaries enforcing layers, programs call freely across domains. That creates tangled cross-dependencies that block isolated testing, independent deploys, and modular refactoring.
 
+## Hurdle 6: Holding 14,000 Immutable ASTs in Heap Memory
+
+Whole-program analysis in SEMA means all 14,000+ programs must be parsed and held in memory together during cross-program passes like arity alignment and iterative type propagation.
+
+Because every AST node in our transpiler is an immutable Java record, running 34 SEMA passes across the entire repository creates two kinds of memory pressure:
+* **Repeated AST rebuilds:** Passes construct new statement lists as they transform programs.
+* **Duplicated long-lived data:** Thousands of `$INCLUDE` headers expand identical `EQUATE` nodes into hundreds of thousands of AST records, while millions of repeated identifier names and literal strings stay pinned in tenured heap alongside raw source text.
+
+Without active memory management, whole-repository SEMA runs easily pushed past 2 GB of heap and risked `OutOfMemoryError`.
+
 ---
 
 ## Part II: The Architectural Solutions
@@ -205,7 +215,7 @@ Instead, each hurdle was handled by an isolated pass, rule, or config at the rig
       </p>
     </div>
   </div>
-  <div class="p-5 bg-gradient-to-br from-indigo-50/50 via-white to-white border border-indigo-200/80 rounded-2xl flex flex-col justify-between hover:shadow-md transition-all duration-300 md:col-span-2">
+  <div class="p-5 bg-gradient-to-br from-indigo-50/50 via-white to-white border border-indigo-200/80 rounded-2xl flex flex-col justify-between hover:shadow-md transition-all duration-300">
     <div>
       <div class="flex items-center gap-2.5 mb-2.5">
         <div class="w-8 h-8 rounded-lg bg-indigo-100/80 border border-indigo-200/60 flex items-center justify-center shrink-0">
@@ -219,6 +229,23 @@ Instead, each hurdle was handled by an isolated pass, rule, or config at the rig
       <p style="margin: 0;" class="text-[13.5px] text-zinc-600 leading-relaxed">
         <strong>The Shock:</strong> Dumping 14,000 files into one flat package slows builds and breaks team boundaries.<br/>
         <strong>The Solution:</strong> The transpiler uses <code class="text-xs bg-indigo-50 text-indigo-800 px-1 py-0.5 rounded">ModuleLayout</code> to emit classes into module paths (<code class="text-xs bg-indigo-50 text-indigo-800 px-1 py-0.5 rounded">&lt;module&gt;/src/main/java/&lt;package&gt;/&lt;file&gt;.java</code>), while the companion <code class="text-xs bg-indigo-50 text-indigo-800 px-1 py-0.5 rounded">shell</code> module provides <code class="text-xs bg-indigo-50 text-indigo-800 px-1 py-0.5 rounded">assemble</code> to create Gradle builds and wire module dependencies.
+      </p>
+    </div>
+  </div>
+  <div class="p-5 bg-gradient-to-br from-rose-50/50 via-white to-white border border-rose-200/80 rounded-2xl flex flex-col justify-between hover:shadow-md transition-all duration-300">
+    <div>
+      <div class="flex items-center gap-2.5 mb-2.5">
+        <div class="w-8 h-8 rounded-lg bg-rose-100/80 border border-rose-200/60 flex items-center justify-center shrink-0">
+          <svg class="w-4 h-4 text-rose-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"></path></svg>
+        </div>
+        <div>
+          <div class="text-[10px] font-mono font-bold uppercase tracking-wider text-rose-600">Stages 1, 2 & 4: Memory Management</div>
+          <div class="font-bold text-[15px] text-zinc-900 leading-snug">Hurdle 6: Whole-Repo Heap Pressure</div>
+        </div>
+      </div>
+      <p style="margin: 0;" class="text-[13.5px] text-zinc-600 leading-relaxed">
+        <strong>The Shock:</strong> Holding 14,000 ASTs, inlined includes, and duplicate strings during SEMA pushed heap demand above 2 GB.<br/>
+        <strong>The Solution:</strong> <code class="text-xs bg-rose-50 text-rose-800 px-1 py-0.5 rounded">EquateInterner</code>, single-pass <code class="text-xs bg-rose-50 text-rose-800 px-1 py-0.5 rounded">TranspileableSources</code>, in-place <code class="text-xs bg-rose-50 text-rose-800 px-1 py-0.5 rounded">replaceAll()</code> in SEMA, and <code class="text-xs bg-rose-50 text-rose-800 px-1 py-0.5 rounded">-XX:+UseStringDeduplication</code>.
       </p>
     </div>
   </div>
@@ -853,6 +880,220 @@ By uniting the transpiler's module layout emission with the shell's `assemble` c
 
 ---
 
+## Solution 6: Scaling Heap-Allocated Immutable ASTs Across 14,000 Files
+
+Analyzing all 14,000 programs together in SEMA means holding thousands of parsed ASTs, per-program symbol tables, and call registries in RAM at the same time during iterative type propagation.
+
+### Why Heap-Allocated Nodes Instead of a Cache-Aligned AST?
+
+In systems compilers (like C++, Rust, or Zig toolchains), engineers often use **Data-Oriented Design (DoD)**. Instead of allocating object graphs on the heap, those compilers pack AST nodes into flat memory arrays, arenas, or index pools to improve CPU cache locality and avoid pointer chasing.
+
+When memory pressure showed up across 14,000 files, an obvious question was whether plain heap-allocated Java records were the wrong representation.
+
+<div class="my-8 p-6 bg-gradient-to-br from-amber-50/60 via-white to-white border border-amber-200/80 rounded-2xl font-sans shadow-xs">
+  <div class="flex items-center gap-3 mb-3">
+    <div class="w-8 h-8 rounded-lg bg-amber-100 flex items-center justify-center text-amber-700 font-bold text-sm">!</div>
+    <span class="text-xs font-bold tracking-wider text-amber-900 uppercase">Avoiding Accidental Complexity</span>
+  </div>
+  <p class="text-[14.5px] text-zinc-700 leading-relaxed mb-0">
+    Flat arena buffers add a lot of code complexity because every child reference becomes an integer offset in a pre-allocated pool. When you are already reverse-engineering an undocumented language across 14,000 production files, adding, lifting, or swapping subtrees across 50 rewrite passes with buffer offset math adds unnecessary mental overhead. <strong>Developer speed, flexible models, and compile-time type safety mattered far more than CPU cache layout.</strong> With ordinary heap records, our transpiler already processes all 14,000 files end-to-end in 75 to 80 seconds.
+  </p>
+</div>
+
+### Why an Immutable AST? The Architecture of Tree Safety
+
+A fundamental principle of our transpiler is that **every AST node is strictly immutable**.
+
+Once a `Statement.If` or `Statement.Assignment` is created by a parser or a rewrite pass, its properties, conditions, and child statement lists can never be mutated. If a pass needs to modify an `IF` statement, it constructs a new `Statement.If` node with the updated fields.
+
+Why take on the discipline of immutability in an AST that undergoes 50 transformation passes?
+
+<div class="my-8 max-w-xl mx-auto space-y-2 font-sans">
+  <div class="p-4 bg-white border border-zinc-200/90 rounded-xl shadow-xs">
+    <div class="flex items-center justify-between mb-1">
+      <span class="font-mono text-xs font-bold text-zinc-700 bg-zinc-100 px-2 py-0.5 rounded border border-zinc-200">Input AST</span>
+      <span class="text-[11px] font-mono text-zinc-400 uppercase tracking-wider">Starting Point</span>
+    </div>
+    <div class="text-sm font-semibold text-zinc-800">Initial Parsed Syntax Tree</div>
+    <div class="text-xs text-zinc-500 mt-0.5">Raw output from parser; unmodified statement list.</div>
+  </div>
+  <div class="flex flex-col items-center">
+    <div class="w-0.5 h-4 bg-zinc-300"></div>
+    <div class="px-3 py-1 bg-white border border-indigo-200 rounded-full text-xs font-medium text-indigo-700 shadow-xs flex items-center gap-1.5 -my-1 z-10">
+      <svg class="w-3.5 h-3.5 text-indigo-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path></svg>
+      <span>Pass 1: MissingProgramCallRewriter</span>
+    </div>
+    <div class="w-0.5 h-4 bg-indigo-300"></div>
+  </div>
+  <div class="p-4 bg-white border border-indigo-200/80 rounded-xl shadow-xs relative">
+    <div class="flex items-center justify-between mb-1">
+      <span class="font-mono text-xs font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">Intermediate AST</span>
+      <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Deterministic Snapshot</span>
+    </div>
+    <div class="text-sm font-semibold text-zinc-900">Clean Intermediate State</div>
+    <div class="text-xs text-zinc-600 mt-0.5">Pure immutable state; ready for unit test inspection or pass verification.</div>
+  </div>
+  <div class="flex flex-col items-center">
+    <div class="w-0.5 h-4 bg-indigo-300"></div>
+    <div class="px-3 py-1 bg-white border border-purple-200 rounded-full text-xs font-medium text-purple-700 shadow-xs flex items-center gap-1.5 -my-1 z-10">
+      <svg class="w-3.5 h-3.5 text-purple-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path></svg>
+      <span>Pass 2: NonDimEquateRewriter</span>
+    </div>
+    <div class="w-0.5 h-4 bg-purple-300"></div>
+  </div>
+  <div class="p-4 bg-white border border-emerald-200/80 rounded-xl shadow-xs">
+    <div class="flex items-center justify-between mb-1">
+      <span class="font-mono text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100">Transformed AST</span>
+      <span class="text-[11px] font-mono text-emerald-600 uppercase tracking-wider">Pass Output</span>
+    </div>
+    <div class="text-sm font-semibold text-zinc-900">Canonical Subtree Replacement</div>
+    <div class="text-xs text-zinc-600 mt-0.5">New root produced with modified nodes; unmodified subtrees retain exact heap references.</div>
+  </div>
+</div>
+
+* **Preventing Tree Corruption and Traversal Bugs:** In a mutable AST, modifying a `List<Statement>` while looping over it with `for-each` throws `ConcurrentModificationException`, and removing index `2` in an index loop skips index `3`. Likewise, if a mutable pass crashes on line 201 of a 500-line program, statements 1 to 200 are left half-mutated. With immutable nodes, each pass produces a fresh output tree and leaves the input intact.
+* **Deterministic Testing and Snapshotting:** Every pass behaves as a pure transformation (`UnibasicProgram rewritten = pass.visit(program);`). Unit tests construct an input AST, invoke a rewriter, and assert on the output, and snapshots before and after any pass let us diff exact changes at any stage.
+
+### The Immutable Copy Trade-Off: Measure Before Optimizing
+
+Because every AST node is strictly immutable, passes construct updated lists and nodes instead of mutating trees in place:
+
+```java
+public interface RecursiveStatementRewriteVisitor extends StatementRewriteVisitor {
+
+    default List<Statement> rewriteBody(List<Statement> body) {
+        return body.stream().map(statementInBody -> statementInBody.accept(this)).toList();
+    }
+
+    @Override
+    default Statement visit(Statement.If statement) {
+        return new Statement.If(
+                statement.condition(),
+                rewriteBody(statement.thenBody()),
+                rewriteBody(statement.elseBody()),
+                statement.chainedElseIf()
+        );
+    }
+}
+```
+
+Notice that `visit(Statement.If)` builds a new `Statement.If` node and new body lists even when nothing inside `thenBody` or `elseBody` changed in that pass.
+
+We tested whether skipping allocation on unchanged blocks (checking identity and returning the original node) was worth adding across the visitors. Across SEMA's 34 passes on all 14,000 production files, **skipping unchanged rewrites saved only about 150 MB of heap memory across the whole run**. Adding identity checks and dirty flags to every visitor would have bloated the code for very little gain.
+
+Real heap profiles told a different story: while generational GC cleans up short-lived rewrite copies quickly in the young generation, long-lived duplicated objects in tenured space were the real problem.
+
+We fixed the actual heap hogs across four targeted changes without changing the immutable AST model:
+
+### 1. AST Node Interning Across Files (`EquateInterner`)
+In UniBasic, programs pull in `$INCLUDE` headers full of constants and aliases declared with `EQU` or `EQUATE`:
+
+<div class="my-6 space-y-3 font-sans">
+  <div class="p-4 rounded-xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50/50 via-white to-white shadow-xs">
+    <div class="flex items-center justify-between mb-2">
+      <span class="text-xs font-mono font-bold uppercase tracking-wider text-indigo-700 bg-indigo-100/70 px-2 py-0.5 rounded border border-indigo-200">Shared Header File</span>
+      <span class="text-xs font-mono text-zinc-500 font-semibold">INC.BP/APP.CONSTANTS</span>
+    </div>
+    <div class="bg-zinc-900 text-zinc-100 p-3 rounded-lg font-mono text-xs leading-relaxed overflow-x-auto">
+      <div><span class="text-purple-400 font-semibold">EQUATE</span> <span class="text-sky-300">TRUE</span> <span class="text-purple-400">TO</span> <span class="text-emerald-400">1</span></div>
+      <div><span class="text-purple-400 font-semibold">EQUATE</span> <span class="text-sky-300">FALSE</span> <span class="text-purple-400">TO</span> <span class="text-emerald-400">0</span></div>
+      <div><span class="text-purple-400 font-semibold">EQUATE</span> <span class="text-sky-300">STATUS.ACTIVE</span> <span class="text-purple-400">TO</span> <span class="text-amber-300">"A"</span></div>
+      <div><span class="text-purple-400 font-semibold">EQUATE</span> <span class="text-sky-300">MAX.RECORDS</span> <span class="text-purple-400">TO</span> <span class="text-emerald-400">500</span></div>
+    </div>
+  </div>
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+    <div class="p-4 rounded-xl border border-blue-200/80 bg-white shadow-xs">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-100">Program A</span>
+        <span class="text-xs font-mono text-zinc-500">PROGRAM.A</span>
+      </div>
+      <div class="bg-zinc-900 text-zinc-100 p-3 rounded-lg font-mono text-xs overflow-x-auto">
+        <div><span class="text-amber-400 font-semibold">$INCLUDE</span> <span class="text-sky-300">INC.BP</span> <span class="text-emerald-300">APP.CONSTANTS</span></div>
+        <div class="text-zinc-500 text-[11px] mt-1">// Inlines all 4 equates into Program A AST</div>
+      </div>
+    </div>
+    <div class="p-4 rounded-xl border border-teal-200/80 bg-white shadow-xs">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-mono font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-100">Program B</span>
+        <span class="text-xs font-mono text-zinc-500">PROGRAM.B</span>
+      </div>
+      <div class="bg-zinc-900 text-zinc-100 p-3 rounded-lg font-mono text-xs overflow-x-auto">
+        <div><span class="text-amber-400 font-semibold">$INCLUDE</span> <span class="text-sky-300">INC.BP</span> <span class="text-emerald-300">APP.CONSTANTS</span></div>
+        <div class="text-zinc-500 text-[11px] mt-1">// Inlines identical 4 equates into Program B AST</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+Without interning, every single program that parses this shared include file allocates its own separate copies of those `Statement.Equate` nodes. When 5,000 programs inline a header defining 100 equates, parsing produces 500,000 individual `Statement.Equate` record instances.
+
+Because our AST nodes are immutable, sharing instances across different program trees is completely safe. We added `EquateInterner` to deduplicate these nodes:
+
+```java
+public final class EquateInterner {
+
+    public static final EquateInterner INSTANCE = new EquateInterner();
+    private final Map<Statement.Equate, Statement.Equate> equates = new HashMap<>();
+
+    public Statement.Equate intern(Statement.Equate equate) {
+        return equates.computeIfAbsent(equate, canonical -> canonical);
+    }
+}
+```
+
+Java records give us value-based `equals()` and `hashCode()` out of the box, so `equates.computeIfAbsent()` returns one shared canonical instance and lets duplicate copies be collected immediately. Across the repository, this collapsed millions of duplicate equate nodes into a small shared set.
+
+### 2. JVM String Deduplication via Gradle Configuration
+In business applications like this, variable names, attribute tags, and string literals repeat across thousands of files.
+
+Calling `String.intern()` manually on every parser token adds clutter and risks filling up the native JVM string table. Instead, we turned on JVM-level string deduplication directly in our Gradle build configuration:
+
+```groovy
+application {
+    mainClass = 'com.unibasictojava.transpiler.shell.TranspilerCli'
+    applicationName = 'transpiler'
+    // String deduplication lets G1 share the underlying character arrays of equal strings:
+    // inlined includes repeat the same names and literals across every program.
+    applicationDefaultJvmArgs = [
+        '-XX:MaxRAMPercentage=75',
+        '-XX:+UseStringDeduplication'
+    ]
+}
+```
+
+With G1 garbage collection, `-XX:+UseStringDeduplication` scans in the background during GC pauses, spots separate `String` objects with identical characters, and points their internal `byte[]` arrays to a single shared copy.
+
+### 3. Single-Pass Consumption & One AST Version in SEMA
+Holding earlier versions of data after a stage finishes also pins hundreds of megabytes unnecessarily:
+
+* **Dropping raw source text (`TranspileableSources`):** When discovery scans 14,000 files and inlines their `$INCLUDE` files, `TranspileableSources` removes each entry from its map inside `next()`:
+
+```java
+public final class TranspileableSources implements Iterator<SourceFile> {
+
+    private final Map<Path, String> remaining;
+
+    @Override
+    public boolean hasNext() {
+        return !remaining.isEmpty();
+    }
+
+    @Override
+    public SourceFile next() {
+        Iterator<Map.Entry<Path, String>> files = remaining.entrySet().iterator();
+        Map.Entry<Path, String> next = files.next();
+        files.remove(); // Detach to make inlined source text eligible for GC immediately
+        return new SourceFile(next.getKey(), next.getValue());
+    }
+}
+```
+
+Once parsing finishes on a file and builds its initial AST, GC can reclaim the raw source text right away.
+
+* **Replacing programs in place during SEMA (`SemanticAnalyser`):** Each top-level SEMA step updates the list via `programs.replaceAll(...)` instead of returning a brand-new `List<UnibasicProgram>` per pass. Keeping a fresh list per pass would leave three or four older versions of all 14,000 ASTs alive until type stamping finishes, pushing heap usage above 2 GB instead of roughly 1.2 GB. With `replaceAll()`, only one version of each program remains reachable at a time.
+
+---
+
 ## Summary: Handling Enterprise Scale
 
 <div class="not-prose my-8 rounded-2xl border border-zinc-200 bg-zinc-50/70 p-4 sm:p-5 font-sans shadow-xs space-y-2.5">
@@ -860,7 +1101,6 @@ By uniting the transpiler's module layout emission with the shell's `assemble` c
     <span>Pipeline Stage &amp; Production Hurdle</span>
     <span class="hidden sm:inline">Architectural Mechanism</span>
   </div>
-
   <div class="rounded-xl border border-sky-200/80 bg-white p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
     <div class="md:col-span-5">
       <div class="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-sky-700 bg-sky-50 px-2 py-0.5 rounded border border-sky-200/70 mb-1.5">Stage 1 · Source Discovery</div>
@@ -874,7 +1114,6 @@ By uniting the transpiler's module layout emission with the shell's `assemble` c
       <code class="font-mono font-semibold text-sky-900">ExclusionSet</code> glob matching + single-pass <code class="font-mono font-semibold text-sky-900">IncludeInliner</code>
     </div>
   </div>
-
   <div class="rounded-xl border border-purple-200/80 bg-white p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
     <div class="md:col-span-5">
       <div class="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200/70 mb-1.5">Stages 4 &amp; 5 · SEMA &amp; Transformer</div>
@@ -888,7 +1127,6 @@ By uniting the transpiler's module layout emission with the shell's `assemble` c
       <code class="font-mono font-semibold text-purple-900">MissingProgramCallRewriter</code> + <code class="font-mono font-semibold text-purple-900">DroppedCallTransformer</code> to in-place comments
     </div>
   </div>
-
   <div class="rounded-xl border border-amber-200/80 bg-white p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
     <div class="md:col-span-5">
       <div class="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200/70 mb-1.5">Stage 5 · The Transformer</div>
@@ -902,7 +1140,6 @@ By uniting the transpiler's module layout emission with the shell's `assemble` c
       <code class="font-mono font-semibold text-amber-900">DomainRegistry</code> + recursive <code class="font-mono font-semibold text-amber-900">VariableNameTransformerRule</code>
     </div>
   </div>
-
   <div class="rounded-xl border border-emerald-200/80 bg-white p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
     <div class="md:col-span-5">
       <div class="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/70 mb-1.5">Stage 6 · Fact Promotion</div>
@@ -916,7 +1153,6 @@ By uniting the transpiler's module layout emission with the shell's `assemble` c
       <code class="font-mono font-semibold text-emerald-900">LongProgramSet</code> + Target AST <code class="font-mono font-semibold text-emerald-900">LongClassSplitter</code> + <code class="font-mono font-semibold text-emerald-900">FieldCollector</code>
     </div>
   </div>
-
   <div class="rounded-xl border border-indigo-200/80 bg-white p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
     <div class="md:col-span-5">
       <div class="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200/70 mb-1.5">Stage 7 &amp; Shell Tooling</div>
@@ -928,6 +1164,19 @@ By uniting the transpiler's module layout emission with the shell's `assemble` c
     </div>
     <div class="md:col-span-6 rounded-lg bg-indigo-50/50 border border-indigo-100 px-3.5 py-2.5 text-xs text-zinc-700 leading-relaxed">
       <code class="font-mono font-semibold text-indigo-900">ModuleLayout</code> packaging + <code class="font-mono font-semibold text-indigo-900">shell</code> module with <code class="font-mono font-semibold text-indigo-900">assemble</code>
+    </div>
+  </div>
+  <div class="rounded-xl border border-rose-200/80 bg-white p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+    <div class="md:col-span-5">
+      <div class="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200/70 mb-1.5">Stages 1, 2 &amp; 4 · Memory</div>
+      <div class="font-bold text-sm text-zinc-900">Whole-Repo Heap Pressure</div>
+      <div class="text-xs text-zinc-500 mt-0.5">14,000 immutable ASTs, duplicated includes, and strings push heap over 2 GB.</div>
+    </div>
+    <div class="hidden md:flex md:col-span-1 justify-center text-rose-400">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"></path></svg>
+    </div>
+    <div class="md:col-span-6 rounded-lg bg-rose-50/50 border border-rose-100 px-3.5 py-2.5 text-xs text-zinc-700 leading-relaxed">
+      <code class="font-mono font-semibold text-rose-900">EquateInterner</code> + <code class="font-mono font-semibold text-rose-900">TranspileableSources</code> + SEMA <code class="font-mono font-semibold text-rose-900">replaceAll()</code> + <code class="font-mono font-semibold text-rose-900">-XX:+UseStringDeduplication</code>
     </div>
   </div>
 </div>
@@ -999,9 +1248,9 @@ Because our pipeline strictly separates **Source AST** analysis (SEMA) from **Ta
       <div class="text-xs text-zinc-500 mt-0.5 leading-relaxed">End-to-end immutable multi-pass run across the whole codebase.</div>
     </div>
     <div class="rounded-xl border border-zinc-200/80 bg-white p-4">
-      <div class="text-2xl font-mono font-bold text-purple-700">33 Passes</div>
+      <div class="text-2xl font-mono font-bold text-purple-700">50 Passes</div>
       <div class="text-xs font-semibold text-zinc-800 mt-1">Multi-Pass AST Rewriting</div>
-      <div class="text-xs text-zinc-500 mt-0.5 leading-relaxed">17 SEMA Source AST passes (14 for <code class="font-mono text-[11px] bg-zinc-100 px-1 rounded">GOTO</code>s) + 16 Fact Promotion Target AST passes.</div>
+      <div class="text-xs text-zinc-500 mt-0.5 leading-relaxed">34 SEMA Source AST passes (20 non-GOTO + 14 for <code class="font-mono text-[11px] bg-zinc-100 px-1 rounded">GOTO</code>s) + 16 Fact Promotion Target AST passes (at the time of writing this series).</div>
     </div>
     <div class="rounded-xl border border-zinc-200/80 bg-white p-4">
       <div class="text-2xl font-mono font-bold text-emerald-700">~3,300 → 0</div>
@@ -1020,7 +1269,7 @@ Because our pipeline strictly separates **Source AST** analysis (SEMA) from **Ta
 
 ## When *Not* to Build a Deterministic Transpiler
 
-Before reaching the epilogue, one honest architectural caveat is worth stating: **you should not build a two-AST, 33-pass deterministic transpiler for every migration**. Building a full lexer, empirical grammar, target runtime, stub generator, and control-flow restructuring engine carries heavy upfront engineering cost. That investment paid off here because we faced over **14,000 legacy files**, no public formal grammar, and a hard requirement for reproducible, byte-identical output with strict runtime parity, where a pure LLM rewrite or ad-hoc regex script would drift silently across millions of lines. If you are migrating 150 well-isolated scripts, retiring functionality outright, or intentionally redesigning a product from scratch around new domain models, an AI-assisted rewrite backed by strong behavioral tests, or simply retiring the code, is usually far faster and cheaper than building a compiler.
+Before reaching the epilogue, one honest architectural caveat is worth stating: **you should not build a two-AST, 50-pass deterministic transpiler for every migration**. Building a full lexer, empirical grammar, target runtime, stub generator, and control-flow restructuring engine carries heavy upfront engineering cost. That investment paid off here because we faced over **14,000 legacy files**, no public formal grammar, and a hard requirement for reproducible, byte-identical output with strict runtime parity, where a pure LLM rewrite or ad-hoc regex script would drift silently across millions of lines. If you are migrating 150 well-isolated scripts, retiring functionality outright, or intentionally redesigning a product from scratch around new domain models, an AI-assisted rewrite backed by strong behavioral tests, or simply retiring the code, is usually far faster and cheaper than building a compiler.
 
 ---
 

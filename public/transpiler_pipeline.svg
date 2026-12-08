@@ -174,7 +174,7 @@
     <text x="524" y="371" font-family="system-ui, sans-serif" font-size="10" fill="#64748b">Pure AST serializer that</text>
     <text x="524" y="384" font-family="system-ui, sans-serif" font-size="10" fill="#64748b">prints formatted Java code</text>
     <rect x="524" y="405" width="175" height="24" rx="6" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1" />
-    <text x="611" y="420" font-family="ui-monospace, monospace" font-size="9" font-weight="600" fill="#16a34a" text-anchor="middle">Pure String Generator</text>
+    <text x="611" y="420" font-family="ui-monospace, monospace" font-size="9" font-weight="600" fill="#16a34a" text-anchor="middle">Pure String Emitter</text>
   </g>
 
   <!-- Arrow 7 -> Output -->

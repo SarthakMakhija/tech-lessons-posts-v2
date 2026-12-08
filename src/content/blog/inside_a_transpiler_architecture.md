@@ -717,7 +717,7 @@ The parser only checks syntax: it builds an AST that reflects the UniBasic code 
 
 Cleaning up, normalizing, and attaching semantic meaning to that syntax is the job of SEMA. 
 
-Crucially, **SEMA remains 100% within the Source AST world**. It accepts a `UnibasicProgram` (Source AST) and returns an enriched `UnibasicProgram` (Source AST). It does not know or care about Java, target ASTs, or code generation.
+Crucially, **SEMA remains 100% within the Source AST world**. It accepts a `UnibasicProgram` (Source AST) and returns an enriched `UnibasicProgram` (Source AST). It does not know or care about Java, target ASTs, or code emission.
 
 ---
 
@@ -725,7 +725,7 @@ Crucially, **SEMA remains 100% within the Source AST world**. It accepts a `Unib
 
 Instead of running semantic analysis in one giant pass, SEMA is a pipeline of small, single-purpose **micro-rewriters**. 
 
-In our transpiler, `SemanticAnalyser` runs **seventeen top-level passes** in a fixed order. Several of those passes are sub-pipelines themselves: `GotoAnalyser`, for example, runs fourteen micro-passes in sequence to untangle unstructured jumps:
+In our transpiler, `SemanticAnalyser` runs **twenty-one top-level passes** in a fixed order at the time of writing this series (34 passes total when counting sub-passes). One of those steps is a sub-pipeline itself: `GotoAnalyser` runs fourteen micro-passes in sequence to untangle unstructured jumps:
 
 ```java
 // Note: Code trimmed for brevity
@@ -762,7 +762,7 @@ public final class SemanticAnalyser {
 Instead of walking through every pass in detail, here are a few examples of the legacy problems SEMA resolves:
 
 * **`MissingProgramCallRewriter`:** Replaces calls to retired legacy subroutines with safe placeholder statements, preventing unresolved symbol errors during Java builds.
-* **`IfExpressionToStatementRewriter`:** Rewrites assignments containing inline IF expressions (`X = IF cond THEN a ELSE b`) into standard IF statements (`IF cond THEN X = a ELSE X = b`), simplifying subsequent control-flow analysis.
+* **`IfExpressionToStatementRewriter`:** Rewrites assignments containing inline IF expressions (`X = IF condition THEN a ELSE b`) into standard IF statements (`IF condition THEN X = a ELSE X = b`), simplifying subsequent control-flow analysis.
 * **`CommonAccessRewriter`:** Identifies references to UniBasic `COMMON` blocks (global memory shared across independent programs) and rewrites them into structured session runtime accessors (`UnibasicSessionRuntime.get` and `set`).
 * **`GotoAnalyser`:** A composite sub-pipeline of fourteen micro-passes dedicated solely to restructuring unstructured jumps: converting retries into clean loops, lifting nested jump labels, and synthesizing state machines for jump cycles.
 * **`TypeStampingRewriter`:** Propagates inferred variable types across program boundaries until reaching a fixpoint, stamping concrete types onto AST identifiers so downstream stages can emit strongly-typed Java declarations.
@@ -1001,7 +1001,7 @@ public final class MissingProgramCallRewriter implements RecursiveStatementRewri
 Notice how clean and compact this implementation is:
 1. **Zero Traversal Boilerplate:** The rewriter implements `RecursiveStatementRewriteVisitor` and overrides **only** `visit(Statement.Call statement)`. Whether a `CALL` statement appears at the top level, nested inside an `IF` block, or inside a loop, the base visitor reaches it automatically.
 2. **Targeted Transformation:** If `missingProgramSet` does not contain the target program name, `orElse(statement)` returns the statement unchanged. The rewriter only intervenes when a subroutine is confirmed missing.
-3. **Pure AST Transformation:** If the program is missing, it returns a new `Statement.DroppedCall` record containing the program name and reason. Later, the emitter can turn this into an informative Java comment rather than failing code generation.
+3. **Pure AST Transformation:** If the program is missing, it returns a new `Statement.DroppedCall` record containing the program name and reason. Later, the emitter can turn this into an informative Java comment rather than failing code emission.
 
 ---
 
@@ -1045,7 +1045,7 @@ Because these operations have no direct Java syntax, the transpiler cannot just 
 
 It is tempting to build a single "hybrid" AST where source and target constructs share the same node classes.
 
-In a hybrid AST, nodes have to carry both worlds at once. One statement node ends up mixing legacy concepts (dynamic array delimiters, shared memory blocks, matrix dimensions) with Java concepts (visibility modifiers, static flags, JVM types). Every pass gets cluttered with checks asking whether a node is still in legacy form or already partly Java. Worse, changing the legacy grammar leaks into code generation, and improving the generated Java forces changes to source AST nodes.
+In a hybrid AST, nodes have to carry both worlds at once. One statement node ends up mixing legacy concepts (dynamic array delimiters, shared memory blocks, matrix dimensions) with Java concepts (visibility modifiers, static flags, JVM types). Every pass gets cluttered with checks asking whether a node is still in legacy form or already partly Java. Worse, changing the legacy grammar leaks into code emission, and improving the generated Java forces changes to source AST nodes.
 
 In our architecture, the boundary between the source language and the target language is absolute:
 
@@ -1056,7 +1056,7 @@ In our architecture, the boundary between the source language and the target lan
 Keeping the two ASTs separate gives us three main benefits:
 
 1. **Independent Evolution:** The Source AST models UniBasic syntax cleanly, while the Target AST models clean, idiomatic Java without legacy artifacts.
-2. **A Dumb, Pure Emitter:** Because the Target AST already represents pure Java, the code generator (emitter) has zero business logic or legacy knowledge. It is a straightforward string serializer that prints formatting, braces, and semicolons.
+2. **A Dumb, Pure Emitter:** Because the Target AST already represents pure Java, the emitter has zero business logic or legacy knowledge. It is a straightforward string serializer that prints formatting, braces, and semicolons.
 3. **Isolated Testability:** Every transformer can be verified in isolation with unit tests asserting that a specific Source AST node translates into the expected Target AST representation.
 
 ---
@@ -1746,7 +1746,7 @@ Pairing the Template Method pattern in `Emitter` with the syntax-aware `Template
 
 1. **Enforcing Language Invariants at the Class Level:** Java's semicolon rules are strict. By making `emit()` a Template Method, `Emitter` enforces this rule in the base class. Every subclass must implement `needsStatementTerminator()`, so a developer adding a new emitter cannot forget a semicolon.
 2. **Decoupling AST Semantics from Formatting Rules:** Emitters are **AST-aware**: they inspect `target.ast` records and build templates, with no knowledge of spaces, newlines, or indentation depth. Templates are **syntax-aware**: they know how to format Java keywords, braces, parentheses, and indentation, with no knowledge of AST nodes. If formatting changes (such as indentation width or brace style), only `Template` classes change; no emitter has to be touched.
-3. **Deferred Rendering and Contextual Indentation:** When using `StringBuilder`, indentation is usually tracked with mutable counters (`indent++`, `indent--`). One missed decrement inside a nested branch throws off indentation for the rest of the file. With templates, rendering is **deferred**: emitters build a template tree first, and text generation only starts when `template.render(0)` runs on the root. Each block template renders its children with `depth + 1`, so a nested block can never corrupt the indentation of surrounding statements.
+3. **Deferred Rendering and Contextual Indentation:** When using `StringBuilder`, indentation is usually tracked with mutable counters (`indent++`, `indent--`). One missed decrement inside a nested branch throws off indentation for the rest of the file. With templates, rendering is **deferred**: emitters build a template tree first, and string emission only starts when `template.render(0)` runs on the root. Each block template renders its children with `depth + 1`, so a nested block can never corrupt the indentation of surrounding statements.
 4. **Isolated Unit Testability:** Emitter tests check that AST nodes produce the right `Template` tree, while template tests check exact indentation and line layouts without building any AST nodes.
 
 Just like the Transformer and SEMA, statement emission is coordinated through a dedicated registry:

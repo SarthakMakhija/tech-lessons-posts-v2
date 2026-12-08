@@ -5,8 +5,8 @@ description: "Core principles of industrial transpiler engineering: two-tier AST
 pubDate: 2026-11-25
 weight: 2
 tags: ["Compiler", "Transpiler", "Architecture", "Parser", "AST", "Clean Code", "Legacy Modernization"]
-draft: true
-comingSoon: true
+draft: false
+comingSoon: false
 caption: "Inside a Transpiler (Part 4): Foundations of an Industrial Transpiler"
 ---
 
@@ -544,13 +544,13 @@ Here are a few concrete examples:
 
 The final stage of the transpiler is emitting the Target AST into formatted Java source text.
 
-The cardinal rule of code generation:
+The cardinal rule for emitters:
 
 > :h[**If the emitter is making decisions, your architecture has failed.**]
 
 The emitter should be a **pure printer**. Its only job is to walk the Target AST and print formatted text: indentation, semicolons, and curly braces. Pillar 3 enforces this split with two rules:
 
-* [**3.1 The “Smart Emitter” Antipattern**](#31-the-smart-emitter-antipattern): Why keeping transpiler state, type checks, or scope decisions inside emitters makes code generation fragile.
+* [**3.1 The “Smart Emitter” Antipattern**](#31-the-smart-emitter-antipattern): Why keeping transpiler state, type checks, or scope decisions inside emitters makes code emission fragile.
 * [**3.2 The Dumb Emitter Pattern & Layout Templates**](#32-the-dumb-emitter-pattern--layout-templates): Using zero-decision AST printers that delegate formatting to reusable layout templates.
 
 ### 3.1 The "Smart Emitter" Antipattern
@@ -756,7 +756,7 @@ In transpiler engineering, :h[**code hygiene is an architectural requirement**].
 
 * [**5.1 One-to-One Test Parity & Single-Assertion Discipline**](#51-one-to-one-test-parity--single-assertion-discipline): Mirroring every production class with an isolated test class where each test asserts exactly one behavior.
 * [**5.2 The Zero-Abbreviations Rule**](#52-the-zero-abbreviations-rule): Replacing short abbreviations (`ctx`, `buf`, `stmt`) with full, searchable names.
-* [**5.3 Deterministic, Reproducible Emission**](#53-deterministic-reproducible-emission): Enforcing alphabetical sorting of fields, methods, and imports to guarantee byte-identical code generation.
+* [**5.3 Deterministic, Reproducible Emission**](#53-deterministic-reproducible-emission): Enforcing alphabetical sorting of fields, methods, and imports to guarantee byte-identical code emission.
 
 ### 5.1 One-to-One Test Parity & Single-Assertion Discipline
 

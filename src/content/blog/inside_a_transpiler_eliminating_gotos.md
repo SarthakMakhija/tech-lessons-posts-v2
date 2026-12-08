@@ -5,8 +5,8 @@ description: "Why one Java shape could not fit every GOTO, and how 14 ordered SE
 pubDate: "2026-11-24"
 weight: 1
 tags: ["Compiler", "Transpiler", "AST", "Control Flow", "Java", "Legacy Modernization"]
-draft: true
-comingSoon: true
+draft: false
+comingSoon: false
 caption: "Inside a Transpiler (Part 3): Handling the Unhandleable: Eliminating GOTOs"
 ---
 

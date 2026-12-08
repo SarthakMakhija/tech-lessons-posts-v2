@@ -5,8 +5,8 @@ description: "Why standard stack traces fail in recursive descent parsers, and h
 pubDate: 2026-11-26
 weight: 6
 tags: ["Compiler", "Transpiler", "Parser", "Parsing", "Observability", "Java", "Legacy Modernization"]
-draft: true
-comingSoon: true
+draft: false
+comingSoon: false
 caption: "Inside a Transpiler (Part 6): Observability in Transpilers: Parser Tracing"
 ---
 

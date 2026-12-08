@@ -5,8 +5,8 @@ description: "Why transpiled Java needs a target runtime: dynamic string-number 
 pubDate: 2026-11-25
 weight: 1
 tags: ["Compiler", "Transpiler", "Architecture", "Java", "Runtime", "Legacy Modernization"]
-draft: true
-comingSoon: true
+draft: false
+comingSoon: false
 caption: "Inside a Transpiler (Part 5): The Target Runtime for Transpiled Code"
 ---
 
@@ -805,7 +805,7 @@ Contract-First Stub Generation Workflow
 </div>
 
 <div class="rounded-lg border border-indigo-200 bg-indigo-50/50 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/40">
-<div class="text-[11px] font-mono font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider mb-1">Code Generator</div>
+<div class="text-[11px] font-mono font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider mb-1">Stub Generator</div>
 <div class="text-sm font-bold text-zinc-900 dark:text-zinc-100 mb-2">RuntimeStubGenerator</div>
 <p class="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
 Inspects records via Java reflection, extracts parameter overloads, and emits compilable Java stub source files (<code class="font-mono text-zinc-800 dark:text-zinc-200">UnibasicRuntime.java</code>, <code class="font-mono text-zinc-800 dark:text-zinc-200">UnibasicValue.java</code>).
