@@ -82,7 +82,7 @@ This structure gives us two major benefits:
 
 **Containing Pattern Matching:** Pattern matching over AST records breaks encapsulation because it exposes concrete node types and fields outside the AST. To limit that coupling, SEMA and Fact Promotion passes do not use pattern matching; they rely on `StatementVisitor` and `StatementRewriteVisitor`. Pattern matching cannot be avoided everywhere, so we contain it as much as possible inside dedicated transformers and emitters (such as `ExpressionTransformer`, `AssignmentTransformer`, and `ExpressionEmitter`) that directly inspect concrete node variants.
 
-Every AST node in this pipeline is also heap-allocated and strictly immutable, so passes return updated trees without mutating inputs in place. The reasoning behind heap allocation, an immutable AST, and keeping memory predictable across 14,000 files is covered here: [Part 7: Scaling Heap-Allocated Immutable ASTs Across 14,000 Files](/en/blog/inside_a_transpiler_enterprise_scale/#solution-6-scaling-heap-allocated-immutable-asts-across-14000-files).
+Every AST node in this pipeline is also **heap-allocated and strictly immutable**, so passes return updated trees without mutating inputs in place. The reasoning behind heap allocation, an immutable AST, and keeping memory predictable across 14,000 files is covered here: [Part 7: Scaling Heap-Allocated Immutable ASTs Across 14,000 Files](/en/blog/inside_a_transpiler_enterprise_scale/#solution-6-scaling-heap-allocated-immutable-asts-across-14000-files).
 
 ---
 
@@ -164,7 +164,7 @@ Because they work in two completely different worlds.
 </div>
 
 ### The Purpose of SEMA (Source AST Domain)
-SEMA lives strictly in `com.unibasictojava.transpiler.source.ast.*`. Its mission is to **make sense of the legacy source code before translation**.
+SEMA lives strictly in `com.unibasictojava.transpiler.source.ast.*`. Its mission is to **make sense of the legacy source code before transformation**.
 
 SEMA understands UniBasic's quirks:
 * **Missing Program Call Rewriting:** Drops `CALL` statements to missing external programs and leaves a placeholder recording why each program was missing.
@@ -411,7 +411,6 @@ Look at how this focused rewriter puts every design principle from above into pr
 1. **Zero Boilerplate Traversal:** Implementing `RecursiveStatementRewriteVisitor` automatically rewrites `IF` expressions nested inside loops, `IF` blocks, `BEGIN CASE` branches, and label bodies.
 2. **Contained Pattern Matching:** Pattern matching (`instanceof Expression.IfThenElse(...)`) stays isolated inside this single `visit(Statement.Assignment)` method.
 3. **Handles Nested `IF` Expressions in One Pass:** Notice `this.visit(new Statement.Assignment(statement.target(), thenValue))` and `this.visit(new Statement.Assignment(statement.target(), elseValue))`. Calling `this.visit(...)` recursively on each branch turns chained expressions like `IF A THEN ... ELSE IF B THEN ... ELSE ...` into nested `Statement.If` nodes in one pass.
-4. **Strict Pass Ordering:** `IfExpressionToStatementRewriter` runs right after `InputTrapCheckRewriter` (so even trap-handler assignments copied by an earlier pass get expanded) and before every `DIM`, `EQUATE`, `COMMON`, type, and Fact Promotion pass. And `ExpressionTransformer` enforces this invariant loudly: if an unsupported `Expression.IfThenElse` (for example, `X = 1 + IF ...`) ever reaches Stage 5, it throws `IllegalStateException` immediately instead of silently emitting broken code.
 
 With SEMA's Source AST normalized into uniform statements and types, the Transformer converts those nodes into Java AST records, where the second half of our rewrite engine takes over.
 
@@ -487,7 +486,7 @@ Statement transformers do not need to track whether the assignment target happen
 
 ### The Rewriter: `ParameterAssignmentRewriter`
 
-`ParameterAssignmentRewriter` implements `StatementRewriteVisitor`. It inspects the public method signature of the generated class to identify all parameters of type `JavaType.UNIBASIC_VALUE`, then walks the method body to intercept every `Statement.Assignment`:
+`ParameterAssignmentRewriter` implements Fact Promotion's `StatementRewriteVisitor` (`com.unibasictojava.transpiler.fact.StatementRewriteVisitor`), which operates on the Target AST's `Statement` hierarchy and is completely separate from the Source AST's `StatementRewriteVisitor` used in SEMA. It inspects the public method signature of the generated class to identify all parameters of type `JavaType.UNIBASIC_VALUE`, then walks the method body to intercept every `Statement.Assignment`:
 
 ```java
 public class ParameterAssignmentRewriter implements StatementRewriteVisitor {
