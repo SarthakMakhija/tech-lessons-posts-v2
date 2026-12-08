@@ -134,7 +134,7 @@ We organize these foundations into five core pillars:
         </div>
         <div>
           <div class="text-[11px] font-mono font-bold uppercase tracking-wider text-amber-600">Pillar 3</div>
-          <div class="font-bold text-[17.5px] font-sans text-zinc-900 leading-snug">Zero-Decision Code Generation</div>
+          <div class="font-bold text-[17.5px] font-sans text-zinc-900 leading-snug">Zero-Decision Code Emission</div>
         </div>
       </div>
       <div class="text-[15px] font-sans text-zinc-700 leading-relaxed my-3 space-y-2">
@@ -148,7 +148,7 @@ We organize these foundations into five core pillars:
         </div>
       </div>
     </div>
-    <a href="#pillar-3-zero-decision-code-generation" class="inline-flex items-center text-sm font-semibold font-sans text-amber-700 hover:text-amber-900 transition-colors mt-3 pt-3 border-t border-amber-100/60">
+    <a href="#pillar-3-zero-decision-code-emission" class="inline-flex items-center text-sm font-semibold font-sans text-amber-700 hover:text-amber-900 transition-colors mt-3 pt-3 border-t border-amber-100/60">
       <span>Read Pillar 3</span>
       <svg class="ml-1 w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path></svg>
     </a>
@@ -540,7 +540,7 @@ Here are a few concrete examples:
 
 ---
 
-## Pillar 3: Zero-Decision Code Generation
+## Pillar 3: Zero-Decision Code Emission
 
 The final stage of the transpiler is emitting the Target AST into formatted Java source text.
 
@@ -629,6 +629,37 @@ public final class AssignmentEmitter extends Emitter {
     <li><strong>3. Independent Testability:</strong> Layout templates can be unit tested using dummy text without Target AST nodes, and emitters can be tested purely for AST delegation without brittle whitespace assertions.</li>
   </ul>
 </div>
+
+Here is what the layout template behind `AssignmentEmitter` actually looks like inside `FixedLayoutTemplate`:
+
+```java
+public final class FixedLayoutTemplate {
+
+    public static Template assignment(Template target, Template value) {
+        return new AssignmentTemplate(target, value);
+    }
+
+    public static Template localDeclaration(Template target, Template value) {
+        return new LocalDeclarationTemplate(new AssignmentTemplate(target, value));
+    }
+
+    private record AssignmentTemplate(Template target, Template value) implements Template {
+        @Override
+        public String render(int depth) {
+            return target.render(depth) + " = " + value.render(depth);
+        }
+    }
+
+    private record LocalDeclarationTemplate(AssignmentTemplate assignment) implements Template {
+        @Override
+        public String render(int depth) {
+            return "var " + assignment.render(depth);
+        }
+    }
+}
+```
+
+Notice how `AssignmentTemplate` does not emit a trailing `;` itself. That lets `LocalDeclarationTemplate` compose it into `"var " + assignment.render(depth)`, lets `ForEmitter` reuse `FixedLayoutTemplate.assignment(...)` inside the increment clause of a `for` loop without a semicolon, and lets `AssignmentEmitter` get its semicolon automatically from `Emitter` via `addStatementTerminator()`.
 
 If a variable needs to be emitted as `this.total = ...`, upstream passes rewrite the assignment target into an `Expression.FieldReference("total")` before it ever reaches the emitter. If it is a new local variable, upstream passes rewrite it into a `Statement.LocalDeclaration`.
 
@@ -808,7 +839,7 @@ Building an industrial-grade transpiler comes down to drawing clean boundaries a
 
 1. [**Pillar 1: Two-Tier ASTs & Modular Syntax Analysis**](#pillar-1-two-tier-asts--modular-syntax-analysis): Keep two separate AST hierarchies joined by a dedicated transformer layer, paired with recursive statement registries and Pratt parselets for 10+ precedence levels.
 2. [**Pillar 2: Semantic Analysis via Micro-Rewriters**](#pillar-2-semantic-analysis-via-micro-rewriters): Never mix parsing with meaning; isolate syntax parsing so files parse in parallel, and resolve language rules through small micro-rewriters over immutable trees.
-3. [**Pillar 3: Zero-Decision Code Generation**](#pillar-3-zero-decision-code-generation): Enforce pure string printers that delegate formatting to layout templates, keeping emitters dumb and free of transpiler state.
+3. [**Pillar 3: Zero-Decision Code Emission**](#pillar-3-zero-decision-code-emission): Enforce pure string printers that delegate formatting to layout templates, keeping emitters dumb and free of transpiler state.
 4. [**Pillar 4: Decoupled Runtime & Observability**](#pillar-4-decoupled-runtime--observability): Prevent contract drift through reflective verification across Gradle modules, and diagnose parser failures quickly with span-based tracing.
 5. [**Pillar 5: Engineering Hygiene as an Architectural Requirement**](#pillar-5-engineering-hygiene-as-an-architectural-requirement): Enforce deterministic output, zero abbreviations, and one-to-one test parity across the entire transpiler codebase.
 
