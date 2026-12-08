@@ -4,7 +4,7 @@ title: "Inside a Transpiler (Part 4): Foundations of an Industrial Transpiler"
 description: "Core principles of industrial transpiler engineering: two-tier ASTs, Pratt parsing, dumb emitters, contract-first runtimes, and deterministic builds."
 pubDate: 2026-11-25
 weight: 2
-tags: ["Compilers", "Transpiler", "Architecture", "Parser", "AST", "Clean Code", "Legacy Modernization"]
+tags: ["Compiler", "Transpiler", "Architecture", "Parser", "AST", "Clean Code", "Legacy Modernization"]
 draft: true
 comingSoon: true
 caption: "Inside a Transpiler (Part 4): Foundations of an Industrial Transpiler"

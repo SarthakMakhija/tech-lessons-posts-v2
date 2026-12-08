@@ -4,7 +4,7 @@ title: "Inside a Transpiler (Part 2): Multi-Pass AST Rewriting: SEMA and Fact Pr
 description: "How multi-pass immutable AST rewriting in Java bridges legacy procedural semantics and JVM constraints across SEMA and Fact Promotion."
 pubDate: "2026-11-24"
 weight: 2
-tags: ["Compilers", "Transpiler", "AST", "Architecture", "Java", "JVM", "Legacy Modernization"]
+tags: ["Compiler", "Transpiler", "AST", "Architecture", "Java", "JVM", "Legacy Modernization"]
 draft: false
 caption: "Inside a Transpiler (Part 2): Multi-Pass AST Rewriting: SEMA and Fact Promotion"
 ---

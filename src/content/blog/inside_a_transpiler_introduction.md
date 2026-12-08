@@ -4,7 +4,7 @@ title: "Inside a Transpiler: Introduction"
 description: "Legacy modernization of 14,000+ UniBasic files into structured Java 17 without an official grammar, and the 7-part roadmap for this series."
 pubDate: "2026-11-22"
 weight: 0
-tags: ["Compilers", "Transpiler", "Java", "UniBasic", "Legacy code", "Legacy Modernization"]
+tags: ["Compiler", "Transpiler", "Java", "UniBasic", "Legacy code", "Legacy Modernization"]
 draft: false
 caption: "Inside a Transpiler: Introduction"
 ---
