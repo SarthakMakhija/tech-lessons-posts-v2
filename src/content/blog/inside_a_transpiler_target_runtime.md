@@ -4,7 +4,7 @@ title: "Inside a Transpiler (Part 5): The Target Runtime for Transpiled Code"
 description: "Why transpiled Java needs a target runtime: dynamic string-number values, pass-by-reference cells, candidate decoupling, and automated stub generation."
 pubDate: 2026-11-25
 weight: 1
-tags: ["Compilers", "Transpiler", "Architecture", "Java", "Runtime"]
+tags: ["Compilers", "Transpiler", "Architecture", "Java", "Runtime", "Legacy Modernization"]
 draft: true
 comingSoon: true
 caption: "Inside a Transpiler (Part 5): The Target Runtime for Transpiled Code"

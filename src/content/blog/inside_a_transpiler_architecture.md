@@ -4,7 +4,7 @@ title: "Inside a Transpiler (Part 1): Transpiler Architecture"
 description: "A walkthrough of the 7-stage transpilation pipeline that converts 14,000+ files of legacy UniBasic into structured, compilable Java 17."
 pubDate: 2026-11-23
 weight: 1
-tags: ["Compilers", "Transpiler", "Architecture", "Parser", "AST", "Java"]
+tags: ["Compilers", "Transpiler", "Architecture", "Parser", "AST", "Java", "Legacy Modernization"]
 draft: false
 caption: "Inside a Transpiler (Part 1): Transpiler Architecture"
 ---

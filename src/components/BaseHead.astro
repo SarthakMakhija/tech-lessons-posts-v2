@@ -75,6 +75,11 @@ const articleSchema =
 	)
 }
 {
+	type === "article" &&
+		tags &&
+		tags.map((tag) => <meta property="article:tag" content={tag} />)
+}
+{
 	articleSchema && (
 		<script type="application/ld+json" set:html={articleSchema} />
 	)

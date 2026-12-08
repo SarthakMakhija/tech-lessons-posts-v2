@@ -4,7 +4,7 @@ title: "Inside a Transpiler (Part 6): Observability in Transpilers: Parser Traci
 description: "Why standard stack traces fail in recursive descent parsers, and how span-based tracing and sealOnFailure pinpoint Java parser bugs in seconds."
 pubDate: 2026-11-26
 weight: 6
-tags: ["Compilers", "Transpiler", "Parser", "Parsing", "Observability", "Java"]
+tags: ["Compilers", "Transpiler", "Parser", "Parsing", "Observability", "Java", "Legacy Modernization"]
 draft: true
 comingSoon: true
 caption: "Inside a Transpiler (Part 6): Observability in Transpilers: Parser Tracing"

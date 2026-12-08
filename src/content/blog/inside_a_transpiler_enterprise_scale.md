@@ -4,7 +4,7 @@ title: "Inside a Transpiler (Part 7): Transpiling at Enterprise Scale"
 description: "Solving 64 KB JVM bytecode limits (Code too large), ghost calls, cryptic naming, and Gradle module packaging across 14,000 legacy files."
 pubDate: 2026-11-28
 weight: 7
-tags: ["Compilers", "Transpiler", "Java", "JVM", "Bytecode", "Legacy code", "Architecture"]
+tags: ["Compilers", "Transpiler", "Java", "JVM", "Bytecode", "Legacy code", "Architecture", "Legacy Modernization"]
 draft: true
 comingSoon: true
 caption: "Inside a Transpiler (Part 7): Transpiling at Enterprise Scale"

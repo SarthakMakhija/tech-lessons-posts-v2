@@ -1,17 +1,19 @@
 ---
 author: "Sarthak Makhija"
 title: "Inside a Transpiler: Introduction"
-description: "Modernizing 14,000+ legacy UniBasic files into structured Java 17 without an official grammar, and the 7-part roadmap for this series."
+description: "Legacy modernization of 14,000+ UniBasic files into structured Java 17 without an official grammar, and the 7-part roadmap for this series."
 pubDate: "2026-11-22"
 weight: 0
-tags: ["Compilers", "Transpiler", "Java", "UniBasic", "Legacy code"]
+tags: ["Compilers", "Transpiler", "Java", "UniBasic", "Legacy code", "Legacy Modernization"]
 draft: false
 caption: "Inside a Transpiler: Introduction"
 ---
 
 Modernizing large business systems runs into a common reality: millions of lines of critical business logic locked inside older languages. Rewriting all of that code by hand is slow, expensive, and error-prone.
 
-We recently migrated an enterprise system written in **[UniBasic](https://www.unibasic.com/)** over to **Java 17**.
+We recently migrated an enterprise system of over **14,000 files** written in **[UniBasic](https://www.unibasic.com/)** over to **Java 17**. Rather than rewriting those programs by hand or relying on fragile text-replacement scripts, we built a deterministic **transpiler** from scratch.
+
+A **transpiler** (a source-to-source compiler) parses source code in one programming language and translates it into valid, readable source code in another language with the same runtime behavior. Unlike a regular compiler that emits machine code or bytecode, our transpiler reads legacy UniBasic and outputs clean Java 17 source files that teams can build, debug, and maintain.
 
 ## What is UniBasic?
 
@@ -145,20 +147,20 @@ This was not a toy demo. We had to migrate **more than 14,000 legacy source file
           <div class="font-bold text-[15px] text-zinc-900 leading-snug">Structured Constructs</div>
         </div>
       </div>
-      <p style="margin: 0;" class="text-[13.5px] text-zinc-600 leading-relaxed">Produces readable Java classes, methods, and loops that developers can inspect, debug, and maintain instead of flattened dispatch loops.</p>
+      <p style="margin: 0;" class="text-[13.5px] text-zinc-600 leading-relaxed">Generated code must produce readable Java classes, methods, and loops that developers can inspect, debug, and maintain instead of flattened dispatch loops.</p>
     </div>
   </div>
 </div>
 
-To meet these goals, we built a deterministic **source-to-source transpiler** from scratch.
+Building our own deterministic transpiler let us design for all three goals from day one.
 
 ## Reverse-Engineering a Grammar Without a Specification
 
 In textbook compiler work, you start with a clean, formal EBNF grammar. We did not have one.
 
-UniBasic has no public formal grammar specification. To build our parsers, we scanned the client's 14,000-file codebase to collect every real-world variation of how statements were written in production.
+UniBasic has no public formal grammar specification. To build our parsers, we scanned the client's 14,000-file codebase to collect the statement forms and syntax variations that actually appeared in their code.
 
-For example, `MATREAD` appears with different combinations of optional clauses (`FROM`, `THEN`, `ELSE`, `LOCKED`, `ON ERROR`). Studying every production usage across the codebase showed how developers actually wrote these constructs over decades, letting us build parsers for real code rather than guesses. Their codebase became our working spec.
+For example, `MATREAD` appears with different combinations of optional clauses (`FROM`, `THEN`, `ELSE`, `LOCKED`, `ON ERROR`). Scanning their files showed how statements were actually used in this codebase, letting us build parsers for real production code without guessing or trying to cover unused corners of the language. Their codebase became our working spec.
 
 <div class="my-8 p-6 bg-gradient-to-br from-purple-50/60 via-white to-white border border-purple-200/80 rounded-2xl font-sans shadow-xs">
   <div class="flex items-center gap-3 mb-4">
@@ -172,7 +174,7 @@ For example, `MATREAD` appears with different combinations of optional clauses (
   </div>
 
   <p class="text-zinc-700 text-[15px] leading-relaxed mb-4">
-    Building a transpiler from scratch without an official grammar is a huge undertaking. Throughout the project, we worked with AI (specifically Claude) across four practical areas:
+    Building a transpiler from scratch without an official grammar is a huge undertaking. Throughout the project, we worked with AI (specifically Claude) across five practical areas:
   </p>
 
   <div class="space-y-3 my-4">
@@ -192,12 +194,16 @@ For example, `MATREAD` appears with different combinations of optional clauses (
       <span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[11px] font-mono font-bold bg-purple-100 text-purple-800 border border-purple-200/60 mt-0.5 shrink-0">4</span>
       <div class="text-[14.5px] text-zinc-700 leading-relaxed"><strong class="text-zinc-900">Explaining Legacy Constructs for Transformers:</strong> It clarified how older statements like <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">OCONV</code>, <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">MATREAD</code>, and dynamic arrays behave at runtime while we wrote the <strong>transformers</strong> (the layer that converts the Source AST to the Java Target AST).</div>
     </div>
+    <div class="flex items-start gap-2.5">
+      <span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[11px] font-mono font-bold bg-purple-100 text-purple-800 border border-purple-200/60 mt-0.5 shrink-0">5</span>
+      <div class="text-[14.5px] text-zinc-700 leading-relaxed"><strong class="text-zinc-900">Spotting Silent Logical Bugs:</strong> Once generated files compiled cleanly, Claude helped compare emitted Java side by side with the original UniBasic across risky patterns (such as repeated <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">DIM</code> declarations or positional <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">COMMON</code> reads) to catch subtle runtime differences early.</div>
+    </div>
   </div>
 </div>
 
 ## What is this Series About?
 
-Building a transpiler that turns unstructured, dynamically typed code into clean, statically typed Java brings up some of the most interesting problems in software engineering.
+Building a transpiler that turns unstructured, dynamically typed code into statically typed Java brings up some of the most interesting problems in software engineering.
 
 This series walks through how we designed and built that transpiler from end to end: lexing and parsing an undocumented language, resolving types across files, rewriting `GOTO`s into structured control flow, rebuilding Java variable scopes, and keeping the codebase healthy at scale.
 
