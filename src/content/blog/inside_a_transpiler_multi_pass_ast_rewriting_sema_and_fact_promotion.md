@@ -13,7 +13,7 @@ In [Part 1: Transpiler Architecture](/en/blog/inside_a_transpiler_architecture/)
 
 The real brains of the transpiler live in its **multi-pass AST rewriting engine**.
 
-A parser's only job is recognizing statement syntax (from patterns we mapped out without any formal UniBasic grammar) and building an initial syntax tree. It only sees the single file in front of it: it does not know whether a subroutine in another file expects three arguments or five, whether a variable name is an alias for a dimensioned array, or whether a variable assigned inside an `IF` block must stay visible after the `END`.
+A parser's only job is recognizing statement syntax (from patterns we mapped out without any formal UniBasic grammar) and building an initial syntax tree. It only sees the single file in front of it: it does not know whether a subroutine in another file expects three arguments or five, whether a variable name is an alias for a dimensioned array index, or whether a variable assigned inside an `IF` block must stay visible after the `END`.
 
 At the same time, under our **Dumb Emitters** rule, the emitter should never figure out types or scopes on the fly. If the emitter has to decide whether to declare a variable, fix a method name clash, or wrap an expression in a type conversion, the code turns into spaghetti fast.
 
@@ -436,7 +436,7 @@ SUBROUTINE LOAD.CUSTOMER(CUSTOMER.RECORD)
 RETURN
 ```
 
-In Java, method arguments are always passed by value. When an object is passed to a method, Java copies the reference into a local parameter variable.
+In Java, references are always passed by value. When an object is passed to a method, Java copies the reference into a local parameter variable.
 
 If the transpiler naively translates `CUSTOMER.RECORD = READ.RESULT` into a direct Java assignment:
 
@@ -467,24 +467,9 @@ customerRecord.set(readResult);
 
 Because both `customer` in the calling method and `customerRecord` inside `loadCustomer` point to the exact same `UnibasicValue` instance on the heap, calling `.set()` updates the data inside that shared container. When `loadCustomer` returns, inspecting `customer` reveals the updated record.
 
-### Representing Assignments in the Target AST: `Statement.Assignment`
-
-In our Target AST, variable assignments are modeled as immutable records:
-
-```java
-public sealed interface Statement {
-    record Assignment(Expression target, Expression value) implements Statement {
-        // target is the LHS expression (such as an identifier)
-        // value is the RHS expression evaluated for assignment
-    }
-}
-```
-
-When statement transformers process UniBasic source statements, every construct that writes to a variable (such as direct assignments, `READ` statements, `OPEN`, `INPUT`, or `REMOVE`) produces a standard `Statement.Assignment(target, value)` node.
-
-Statement transformers do not need to track whether the assignment target happens to be a subroutine parameter. Instead, Fact Promotion isolates this target-language concern into a single, dedicated pass: `ParameterAssignmentRewriter`.
-
 ### The Rewriter: `ParameterAssignmentRewriter`
+
+Every UniBasic write construct (direct assignments, `READ`, `OPEN`, `INPUT`, `REMOVE`) transforms into a uniform Target AST `Statement.Assignment(target, value)` node, without the transformer having to track whether `target` is a subroutine parameter. Instead, Fact Promotion isolates this target-language concern in a single pass: `ParameterAssignmentRewriter`.
 
 `ParameterAssignmentRewriter` implements Fact Promotion's `StatementRewriteVisitor` (`com.unibasictojava.transpiler.fact.StatementRewriteVisitor`), which operates on the Target AST's `Statement` hierarchy and is completely separate from the Source AST's `StatementRewriteVisitor` used in SEMA. It inspects the public method signature of the generated class to identify all parameters of type `JavaType.UNIBASIC_VALUE`, then walks the method body to intercept every `Statement.Assignment`:
 
@@ -535,7 +520,9 @@ In `visit(Statement.Assignment statement)`:
 
 ### Transforming Assignments with `UnibasicValueCalls.set`
 
-The runtime call factory `UnibasicValueCalls` constructs the instance method call:
+Because reassigning the parameter (`customerRecord = readResult`) fails to propagate back to the calling code, we need to invoke an instance method (`.set(...)`) on **`UnibasicValue`**, a mutable wrapper class in our target runtime library (explained in depth in [Part 5: The Target Runtime for Transpiled Code](/en/blog/inside_a_transpiler_target_runtime/#inside-unibasicvalue)).
+
+In the Target AST, passes do not scatter hardcoded `"set"` strings directly. They delegate to the `UnibasicValueCalls` factory, which constructs `Expression.InstanceCall` nodes targeting `UnibasicValue` methods and keeps their names and return types in one place:
 
 ```java
 public static Expression.InstanceCall set(Expression target, Expression value) {
