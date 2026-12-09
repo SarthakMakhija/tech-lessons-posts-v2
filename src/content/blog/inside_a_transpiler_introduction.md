@@ -9,11 +9,11 @@ draft: false
 caption: "Inside a Transpiler: Introduction"
 ---
 
-Modernizing large business systems runs into a common reality: millions of lines of critical business logic locked inside older languages. Rewriting all of that code by hand is slow, expensive, and error-prone.
+Large enterprise systems often hit the same bottleneck: millions of lines of critical business logic locked inside older languages. Rewriting all of that code by hand is slow, expensive, and error-prone.
 
 We recently migrated an enterprise system of over **14,000 files** written in **[UniBasic](https://www.unibasic.com/)** over to **Java 17**. Rather than rewriting those programs by hand or relying on fragile text-replacement scripts, we built a deterministic **transpiler** from scratch.
 
-A **transpiler** (a source-to-source compiler) parses source code in one programming language and translates it into valid, readable source code in another language with the same runtime behavior. Unlike a regular compiler that emits machine code or bytecode, our transpiler reads legacy UniBasic and outputs clean Java 17 source files that teams can build, debug, and maintain.
+A **transpiler** (a source-to-source compiler) parses source code in one programming language and translates it into valid, readable source code in another language with the same runtime behavior. Unlike a regular compiler that emits machine code or bytecode, our transpiler reads legacy UniBasic and outputs Java 17 source files that teams can build, debug, and maintain.
 
 ## What is UniBasic?
 
@@ -196,7 +196,7 @@ For example, `MATREAD` appears with different combinations of optional clauses (
     </div>
     <div class="flex items-start gap-2.5">
       <span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[11px] font-mono font-bold bg-purple-100 text-purple-800 border border-purple-200/60 mt-0.5 shrink-0">5</span>
-      <div class="text-[14.5px] text-zinc-700 leading-relaxed"><strong class="text-zinc-900">Spotting Silent Logical Bugs:</strong> Once generated files compiled cleanly, Claude helped compare emitted Java side by side with the original UniBasic across risky patterns (such as repeated <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">DIM</code> declarations or positional <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">COMMON</code> reads) to catch subtle runtime differences early.</div>
+      <div class="text-[14.5px] text-zinc-700 leading-relaxed"><strong class="text-zinc-900">Spotting Silent Logical Bugs:</strong> Once generated files compiled cleanly, we gave Claude a concrete list of risky semantic patterns we identified (such as repeated <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">DIM</code> declarations or positional <code class="font-mono text-xs bg-purple-50 text-purple-900 border border-purple-100 px-1.5 py-0.5 rounded">COMMON</code> reads), and it compared the emitted Java side by side with the original UniBasic to catch subtle runtime differences early.</div>
     </div>
   </div>
 </div>
