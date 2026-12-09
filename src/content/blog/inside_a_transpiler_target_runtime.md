@@ -50,6 +50,8 @@ record = UnibasicArrayRuntime.set(record, UnibasicValue.from(1), UnibasicValue.f
 
 The runtime library handles the complexity, keeping the generated Java clean, readable, and idiomatic.
 
+Notice `UnibasicValue` in that snippet: it wraps not only `"PROCESSED"` and the index arguments, but also `record` itself. That raises a natural design question: why represent variables with a runtime wrapper type instead of inferring native Java primitives like `int` or `String`?
+
 ### Type Binding: Syntax Anchors Over Guessing Types
 
 When engineers build a transpiler for a dynamic language, the first instinct is often static type inference: *can we analyze assignments, deduce that `X` is an integer, and emit a native `int x`?*
@@ -503,38 +505,13 @@ new Statement.Assignment(
 
 ### 2. SEMA (Semantic Analysis): Enriching the Tree
 
-Before transforming to Java, the Source AST goes through Semantic Analysis (SEMA). SEMA runs cross-program checks and adds facts to the AST that the parser cannot see from syntax alone:
+Before transforming to Java, SEMA runs cross-program passes that add the semantic context Transformers need before emitting runtime calls:
 
-* **Equate and `DIM` Resolution:** SEMA substitutes `EQUATE` constants, resolves aliases to dimensioned arrays (`DIM`), and distinguishes array accesses from plain variables.
-* **COMMON Block Resolution:** UniBasic programs share state across subroutines using `COMMON` blocks (for example, `COMMON /GNM/ GNM.MESSAGE` or an unnamed `COMMON BATCH.NAME, CRP.AXN`). Because separate files share a `COMMON` block **by slot position** rather than by variable name, SEMA resolves each declaration's slot index and rewrites reads and writes into runtime calls. Here is a minimal example directly from our integration tests (`CommonIntegrationTest`):
+* **Equate and `DIM` Resolution:** Substitutes `EQUATE` constants and separates dimensioned array accesses (`DIM`) from plain variables and function calls.
+* **`COMMON` Slot Resolution:** Resolves each shared `COMMON` variable to its block name and slot index so Transformers can emit positional `UnibasicRuntime` state reads and writes.
+* **Type Stamping and Call Arity Alignment:** Propagates types across program boundaries (`TypePropagationCollector`), stamps each identifier with its `UnibasicType`, and pads mismatched subroutine call arguments so target signatures match cleanly.
 
-```basic
-* Calling program: ADV.SCREEN
-COMMON BATCH.NAME, CRP.AXN
-CRP.AXN = 'G'
-CALL TPS.LOOKUP
-
-* Target subroutine: TPS.LOOKUP (different variable name at slot 2!)
-SUBROUTINE TPS.LOOKUP
-COMMON BATCH.NAME, CRP.ACTION
-PRINT CRP.ACTION
-RETURN
-```
-
-Even though `ADV.SCREEN` calls the second slot `CRP.AXN` and `TPS.LOOKUP` calls it `CRP.ACTION`, both transpile to slot `2` in `UnibasicRuntime`:
-
-```java
-// AdvScreen.java (writes slot 2 of unnamed COMMON)
-UnibasicRuntime.setCommon(UnibasicValue.from("CRP.AXN"), UnibasicValue.from(2), UnibasicValue.from("G"));
-TpsLookup.newInstance().tpsLookup();
-
-// TpsLookup.java (reads slot 2 of unnamed COMMON)
-UnibasicTerminalRuntime.println(UnibasicRuntime.getCommon(UnibasicValue.from("CRP.ACTION"), UnibasicValue.from(2)));
-```
-
-Named blocks (such as `COMMON /GNM/ GNM.MESSAGE`) follow the exact same positional mechanism through `UnibasicSessionRuntime.setCommon(UnibasicValue.from("GNM"), UnibasicValue.from("GNM.MESSAGE"), UnibasicValue.from(1), ...)`.
-
-* **Cross-Program Type Stamping and Call Arity Alignment:** SEMA propagates non-default types (`DIM` arrays, `EXECUTE ... CAPTURING` results) across subroutine call boundaries (`TypePropagationCollector`), stamps each identifier with its resolved `UnibasicType` (`TypeStampingRewriter`), and aligns mismatched call and subroutine argument counts (`CallArityCollector`, `ArityMismatchRewriter`, `CallArityPaddingRewriter`).
+(For the full pass-by-pass design of SEMA, see [Part 2: Multi-Pass AST Rewriting: SEMA and Fact Promotion](/en/blog/inside_a_transpiler_multi_pass_ast_rewriting_sema_and_fact_promotion/).)
 
 ### 3. Transformers: Transforming into Target AST with Runtime Calls
 
