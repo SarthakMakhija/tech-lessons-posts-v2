@@ -78,7 +78,7 @@ public sealed interface Statement
 
 This structure gives us two major benefits:
 1. **Complete Compile-Time Checks:** With a `sealed interface`, `javac` tracks every allowed AST variant. When we add a new node to `Expression`, exhaustive pattern matching (`switch`) refuses to compile until the new case is handled, while adding a new `Statement` forces it to implement `accept(...)` for both visitors.
-2. **Clean Visitor Separation:** AST records hold zero logic. They store tree data and dispatch to external visitors through two `accept()` methods: `void accept(StatementVisitor)` for read-only scans (like collecting types or building symbol tables) and `Statement accept(StatementRewriteVisitor)` for rewrite passes that return updated trees.
+2. **Encapsulation & Visitor Dispatch:** AST records are not passive data bags: they keep focused domain methods right next to their data (returning answers or new immutable nodes) so passes ask a node instead of unpacking its fields. Meanwhile, tree traversal and rewriting stay outside the nodes in external visitors dispatched through `void accept(StatementVisitor)` (read-only scans) and `Statement accept(StatementRewriteVisitor)` (rewrite passes).
 
 **Containing Pattern Matching:** Pattern matching over AST records breaks encapsulation because it exposes concrete node types and fields outside the AST. To limit that coupling, SEMA and Fact Promotion passes do not use pattern matching; they rely on `StatementVisitor` and `StatementRewriteVisitor`. Pattern matching cannot be avoided everywhere, so we contain it as much as possible inside dedicated transformers and emitters (such as `ExpressionTransformer`, `AssignmentTransformer`, and `ExpressionEmitter`) that directly inspect concrete node variants.
 

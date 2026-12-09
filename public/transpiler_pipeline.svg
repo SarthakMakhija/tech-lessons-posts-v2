@@ -105,8 +105,8 @@
     <rect x="765" y="70" width="28" height="22" rx="6" fill="#7c3aed" />
     <text x="779" y="85" font-family="ui-monospace, monospace" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">04</text>
     <text x="801" y="86" font-family="system-ui, sans-serif" font-size="13" font-weight="700" fill="#6d28d9">SEMA</text>
-    <text x="765" y="108" font-family="system-ui, sans-serif" font-size="10" fill="#64748b">Type binding &amp; DIM rewriting</text>
-    <text x="765" y="121" font-family="system-ui, sans-serif" font-size="10" fill="#64748b">Resolves symbols &amp; array bounds</text>
+    <text x="765" y="108" font-family="system-ui, sans-serif" font-size="10" fill="#64748b">Rewrites DIM, EQUATE,</text>
+    <text x="765" y="121" font-family="system-ui, sans-serif" font-size="10" fill="#64748b">COMMON, GOTOs and types</text>
     <rect x="765" y="142" width="175" height="24" rx="6" fill="#f5f3ff" stroke="#ddd6fe" stroke-width="1" />
     <text x="852" y="157" font-family="ui-monospace, monospace" font-size="9" font-weight="600" fill="#7c3aed" text-anchor="middle">Enriched Source AST</text>
   </g>
