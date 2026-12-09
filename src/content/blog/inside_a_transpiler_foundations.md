@@ -193,7 +193,7 @@ We organize these foundations into five core pillars:
           <div class="font-bold text-[17.5px] font-sans text-zinc-900 leading-snug">Engineering Hygiene as an Architectural Requirement</div>
         </div>
       </div>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 my-3">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 my-3">
         <div class="flex items-start gap-2.5">
           <span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[11px] font-mono font-bold bg-emerald-100 text-emerald-800 border border-emerald-200/60 mt-0.5 shrink-0">5.1</span>
           <a href="#51-one-to-one-test-parity--single-assertion-discipline" class="hover:text-emerald-900 transition-colors text-[14.5px] leading-snug">One-to-one test parity &amp; single-assertion discipline</a>
@@ -205,6 +205,10 @@ We organize these foundations into five core pillars:
         <div class="flex items-start gap-2.5">
           <span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[11px] font-mono font-bold bg-emerald-100 text-emerald-800 border border-emerald-200/60 mt-0.5 shrink-0">5.3</span>
           <a href="#53-deterministic-reproducible-emission" class="hover:text-emerald-900 transition-colors text-[14.5px] leading-snug">Deterministic, reproducible emission</a>
+        </div>
+        <div class="flex items-start gap-2.5">
+          <span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[11px] font-mono font-bold bg-emerald-100 text-emerald-800 border border-emerald-200/60 mt-0.5 shrink-0">5.4</span>
+          <a href="#54-enforcing-layer-boundaries-with-archunit" class="hover:text-emerald-900 transition-colors text-[14.5px] leading-snug">Enforcing layer boundaries with ArchUnit</a>
         </div>
       </div>
     </div>
@@ -783,11 +787,12 @@ Reading from the bottom up immediately shows the innermost statement parser runn
 
 In regular application code, teams often live with small compromises: a few missed edge-case tests, a short variable abbreviation, or non-deterministic hash iteration.
 
-In transpiler engineering, :h[**code hygiene is an architectural requirement**]. When your code walks and rewrites thousands of syntax trees, unclear names or weak tests slow every change down. Pillar 5 enforces this discipline through three rules:
+In transpiler engineering, :h[**code hygiene is an architectural requirement**]. When your code walks and rewrites thousands of syntax trees, unclear names, blurred stage boundaries, or weak tests slow every change down. Pillar 5 enforces this discipline through four rules:
 
 * [**5.1 One-to-One Test Parity & Single-Assertion Discipline**](#51-one-to-one-test-parity--single-assertion-discipline): Mirroring every production class with an isolated test class where each test asserts exactly one behavior.
 * [**5.2 The Zero-Abbreviations Rule**](#52-the-zero-abbreviations-rule): Replacing short abbreviations (`ctx`, `buf`, `stmt`) with full, searchable names.
 * [**5.3 Deterministic, Reproducible Emission**](#53-deterministic-reproducible-emission): Enforcing alphabetical sorting of fields, methods, and imports to guarantee byte-identical code emission.
+* [**5.4 Enforcing Layer Boundaries with ArchUnit**](#54-enforcing-layer-boundaries-with-archunit): Checking pipeline stage dependencies automatically in tests to prevent architectural decay.
 
 ### 5.1 One-to-One Test Parity & Single-Assertion Discipline
 
@@ -831,6 +836,41 @@ We enforce strict deterministic ordering everywhere:
 * **Methods and Subroutines:** Private label methods and public methods sorted alphabetically.
 * **Imports:** Collected and sorted deterministically.
 
+### 5.4 Enforcing Layer Boundaries with ArchUnit
+
+In a 7-stage pipeline, stage isolation is easy to promise on a whiteboard and easy to erode over time under deadline pressure. Rather than relying only on code reviews, we enforce our stage dependencies automatically in tests using [ArchUnit](https://www.archunit.org/).
+
+The test maps each pipeline stage to a layer and states which layers it is allowed to use:
+
+```java
+// Note: Code trimmed for brevity
+private static final String SOURCE_AST        = "SourceAst";
+private static final String SEMANTIC_ANALYSIS = "SemanticAnalysis";
+private static final String TARGET_AST        = "TargetAst";
+private static final String FACT_PROMOTER     = "FactPromoter";
+private static final String SOURCE_SUPPORT    = "SourceSupport";
+private static final String TARGET_SUPPORT    = "TargetSupport";
+
+layeredArchitecture()
+        .consideringOnlyDependenciesInLayers()
+        .layer(SEMANTIC_ANALYSIS).definedBy(packageAndSubpackagesOf(SemanticAnalyser.class))
+        .layer(SOURCE_SUPPORT).definedBy(
+                packageOnlyOf(SourceMarker.class),
+                packageAndSubpackagesOf(UnibasicType.class),
+                packageAndSubpackagesOf(StandardLibraryFunction.class))
+        // ... other pipeline and support layers
+        .whereLayer(SEMANTIC_ANALYSIS).mayOnlyAccessLayers(SOURCE_AST, SOURCE_SUPPORT)
+        .whereLayer(FACT_PROMOTER).mayOnlyAccessLayers(TARGET_AST, TARGET_SUPPORT)
+        // ... rules for other stages
+        .check(classes);
+```
+
+Making these dependency rules executable gives the team three immediate benefits:
+
+* **Prevents or delays architectural decay:** If someone accidentally imports a Java `TargetAst` or `Emitter` type inside SEMA, or lets the `Transformer` reach into an emitter class, the test suite fails immediately rather than letting coupling creep in unnoticed.
+* **Makes layer boundaries unmistakable to newcomers:** Any new engineer joining the codebase can open this single test and know immediately that `SEMANTIC_ANALYSIS` may only access `SOURCE_AST` and `SOURCE_SUPPORT` (never `Transformer` or `TargetAst`), `Transformer` bridges `SOURCE_AST` and `TARGET_AST` without depending on `Emitter`, and `FACT_PROMOTER` stays strictly on the target side (`TARGET_AST` and `TARGET_SUPPORT`).
+* **Survives package refactors:** Because each layer derives its package from a class inside it (`packageAndSubpackagesOf(SemanticAnalyser.class)`), moving or renaming a package carries the rule along with it.
+
 ---
 
 ## Summary
@@ -841,6 +881,6 @@ Building an industrial-grade transpiler comes down to drawing clean boundaries a
 2. [**Pillar 2: Semantic Analysis via Micro-Rewriters**](#pillar-2-semantic-analysis-via-micro-rewriters): Never mix parsing with meaning; isolate syntax parsing so files parse in parallel, and resolve language rules through small micro-rewriters over immutable trees.
 3. [**Pillar 3: Zero-Decision Code Emission**](#pillar-3-zero-decision-code-emission): Enforce pure string printers that delegate formatting to layout templates, keeping emitters dumb and free of transpiler state.
 4. [**Pillar 4: Decoupled Runtime & Observability**](#pillar-4-decoupled-runtime--observability): Prevent contract drift through reflective verification across Gradle modules, and diagnose parser failures quickly with span-based tracing.
-5. [**Pillar 5: Engineering Hygiene as an Architectural Requirement**](#pillar-5-engineering-hygiene-as-an-architectural-requirement): Enforce deterministic output, zero abbreviations, and one-to-one test parity across the entire transpiler codebase.
+5. [**Pillar 5: Engineering Hygiene as an Architectural Requirement**](#pillar-5-engineering-hygiene-as-an-architectural-requirement): Enforce deterministic output, zero abbreviations, one-to-one test parity, and ArchUnit-verified layer boundaries across the entire transpiler codebase.
 
 In the next installment of this series, we will examine the runtime layer: [**Inside a Transpiler (Part 5): The Target Runtime for Transpiled Code**](/en/blog/inside_a_transpiler_target_runtime/): why generated code needs a dedicated target runtime to match legacy dynamic behavior, and how runtime candidates drive contract-first stub generation.
