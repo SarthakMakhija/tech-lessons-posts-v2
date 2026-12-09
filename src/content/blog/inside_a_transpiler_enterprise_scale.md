@@ -61,7 +61,7 @@ This left us with two bad options:
 
 ## Hurdle 3: Short 1980s Names and Lost Business Context
 
-Operating systems in the 1980s enforced 8-character filename limits, and developers wrote short uppercase abbreviations. Core subroutines had names like `ACCT.BAL`, with parameters named `ACT.NO`, `P1`, and `STAT.CD`.
+Operating systems in the 1980s enforced 8-character filename limits, and developers wrote short uppercase abbreviations. Core subroutines had names like `ORD.DISC`, with parameters named `ORD.NO`, `P1`, and `STS.CD`.
 
 Look at what happens when a transpiler translates those names as-is:
 
@@ -69,13 +69,13 @@ Look at what happens when a transpiler translates those names as-is:
 // Mechanical Translation: Compiles, but unreadable
 package com.generated;
 
-public class AcctBal {
-    public static AcctBal newInstance() {
-        return new AcctBal();
+public class OrdDisc {
+    public static OrdDisc newInstance() {
+        return new OrdDisc();
     }
 
-    public void acctBal(UnibasicValue actNo, UnibasicValue p1, UnibasicValue statCd) {
-        if (actNo.equalTo(UnibasicValue.from("TEST")).isTruthy()) {
+    public void ordDisc(UnibasicValue ordNo, UnibasicValue p1, UnibasicValue stsCd) {
+        if (ordNo.equalTo(UnibasicValue.from("TEST")).isTruthy()) {
             p1.set(UnibasicValue.from("OK"));
         }
     }
@@ -83,7 +83,7 @@ public class AcctBal {
 ```
 
 This code compiles, but it is hard for a human to read:
-* Engineers debugging production issues cannot tell what `actNo`, `p1`, or `statCd` mean.
+* Engineers debugging production issues cannot tell what `ordNo`, `p1`, or `stsCd` mean.
 * Business domain meaning stays hidden behind old abbreviations.
 * Call sites across the codebase keep unclear parameter orders, inviting subtle bugs.
 
@@ -119,7 +119,7 @@ Legacy UniBasic codebases are mostly flat: thousands of subroutines sit together
 A simple transpiler writes every generated file into one flat package (`package com.generated;`) inside one project. At more than 14,000 files, that breaks day-to-day engineering:
 
 * **Slow incremental builds:** In one Gradle module with 14,000 Java classes, editing a widely used file forces a huge rebuild. Build times jump from seconds to minutes.
-* **No team ownership:** Enterprise teams divide code by domain (`billing`, `customer`, `inventory`, `finance`). One flat package gives them no isolation or ownership boundaries.
+* **No team ownership:** Enterprise teams divide code by domain (`orders`, `customer`, `inventory`, `shipping`). One flat package gives them no isolation or ownership boundaries.
 * **Hidden dependency cycles:** Without module boundaries enforcing layers, programs call freely across domains. That creates tangled cross-dependencies that block isolated testing, independent deploys, and modular refactoring.
 
 ## Hurdle 6: Holding 14,000 Immutable ASTs in Heap Memory
@@ -302,15 +302,15 @@ To solve Hurdle 3 (short 1980s abbreviations producing unreadable Java), the tra
   "basePackage": "com.example.enterprise",
   "files": [
     {
-      "fileName": "ACCT.BAL",
-      "package": "finance.accounting",
-      "module": "billing",
-      "className": "AccountBalanceCalculator",
-      "methodName": "calculateBalance",
+      "fileName": "ORD.DISC",
+      "package": "orders.pricing",
+      "module": "pricing",
+      "className": "OrderDiscountCalculator",
+      "methodName": "calculateDiscount",
       "parameterMapping": {
-        "ACT.NO": "accountNumber",
-        "P1": "balanceAmount",
-        "STAT.CD": "statusCode"
+        "ORD.NO": "orderNumber",
+        "P1": "discountAmount",
+        "STS.CD": "statusCode"
       }
     }
   ]
@@ -319,32 +319,33 @@ To solve Hurdle 3 (short 1980s abbreviations producing unreadable Java), the tra
 
 ### Synchronizing Signatures, Usages, and Call Sites
 
+During **Stage 5 (Transformation)**, `DomainRegistry` is passed to the transformers alongside their shared `TransformerRule` pipeline (such as `VariableNameTransformerRule`), keeping signatures, body references, and call sites in sync across three places:
+
 #### 1. Class and Method Declarations (`SubroutineTransformer`)
+
+`SubroutineTransformer` looks up the file in `DomainRegistry` to emit the registered package, class name, and public entry method:
 
 ```java
 // Note: Code trimmed for brevity
 ResolvedTarget resolvedTarget = ResolvedTarget.from(session.currentFileName(), domainRegistry);
 
 return Statement.Class.withoutFields(
-    resolvedTarget.packageName(), // com.example.enterprise.finance.accounting
-    resolvedTarget.className(),   // AccountBalanceCalculator (and mapped to Gradle module "billing")
-    methods                       // public void calculateBalance(...)
+    resolvedTarget.packageName(), // com.example.enterprise.orders.pricing
+    resolvedTarget.className(),   // OrderDiscountCalculator (and mapped to Gradle module "pricing")
+    methods                       // public void calculateDiscount(...)
 );
 ```
 
 #### 2. Parameter Definitions and Body References (`VariableNameTransformerRule`)
 
-Renaming parameters in a signature is easy; every read and write inside the body must be renamed too while leaving built-in functions untouched:
+Renaming parameters in a signature only works if every reference inside the body is renamed too. `VariableNameTransformerRule` rewrites each variable identifier across the AST: it applies explicit `parameterMapping` entries for the current file first (such as mapping `P1` to `discountAmount`), falls back to mechanical camelCase for unmapped names (converting `TOTAL.COUNT` to `totalCount`), and leaves built-in function names such as `LEN` untouched so mapped parameters never shadow them:
 
 ```java
 // Note: Code trimmed for brevity
 @Override
 public Expression visit(Expression.Identifier expression) {
-    // 1. Check domain-registry.json parameterMapping (e.g., P1 -> balanceAmount)
-    // 2. Fallback: convert dotted names via MechanicalCaseStrategy (TOTAL.COUNT -> totalCount)
-    // Built-in functions (such as LEN) stay excluded so mapped parameters never shadow them
-    String javaName = this.domainRegistryStrategy.resolve(expression.name())
-            .orElseGet(() -> this.mechanicalCaseStrategy.resolve(expression.name()));
+    String javaName = domainRegistryStrategy.nameFor(currentFileName, expression.name())
+            .orElseGet(() -> mechanicalCaseStrategy.nameFor(expression.name()));
 
     return new Expression.Identifier(javaName, expression.type());
 }
@@ -352,34 +353,33 @@ public Expression visit(Expression.Identifier expression) {
 
 #### 3. Cross-Module Call Sites (`CallTransformer`)
 
-Every call site invokes the target subroutine through its renamed class, entry method, and factory method:
+When another program executes `CALL ORD.DISC(MY.ORDER, DISCOUNT, STATUS)`, `CallTransformer` resolves the target class and method from `DomainRegistry`, applies the calling program's naming rules to the arguments, and emits a factory-based method call (along with a cross-package `import` when needed):
 
 ```java
 // Generated Java (trimmed for brevity)
-package com.example.enterprise.finance.accounting;
+package com.example.enterprise.orders.pricing;
 
-public class AccountBalanceCalculator {
+public class OrderDiscountCalculator {
 
-    // Added by NewInstanceMethodAppender (the final Fact Promotion pass)
-    public static AccountBalanceCalculator newInstance() {
-        return new AccountBalanceCalculator();
+    public static OrderDiscountCalculator newInstance() {
+        return new OrderDiscountCalculator();
     }
 
-    public void calculateBalance(
-            UnibasicValue accountNumber,
-            UnibasicValue balanceAmount,
+    public void calculateDiscount(
+            UnibasicValue orderNumber,
+            UnibasicValue discountAmount,
             UnibasicValue statusCode) {
 
-        if (accountNumber.equalTo(UnibasicValue.from("TEST")).isTruthy()) {
-            balanceAmount.set(UnibasicValue.from("OK"));
+        if (orderNumber.equalTo(UnibasicValue.from("TEST")).isTruthy()) {
+            discountAmount.set(UnibasicValue.from("OK"));
         }
     }
 }
 ```
 
 ```java
-// Call site rewritten by CallTransformer using DomainRegistry for ACCT.BAL:
-AccountBalanceCalculator.newInstance().calculateBalance(myAccount, balance, status);
+// Call site emitted by CallTransformer using DomainRegistry for ORD.DISC:
+OrderDiscountCalculator.newInstance().calculateDiscount(myOrder, discount, status);
 ```
 
 ---
@@ -400,7 +400,7 @@ Rather than guessing how to partition code automatically, the seven outlier file
 {
   "longPrograms": [
     {
-      "name": "REPORT.PROCESSOR",
+      "name": "ORDER.FULFILLMENT",
       "topLevelParts": 4,
       "reason": "8,200 line monolithic routine without labels"
     }
@@ -435,7 +435,7 @@ The mechanism is direct: split the Target AST method's top-level statements into
           <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">&gt; 64 KB Limit</span>
         </div>
         <div class="p-3 bg-rose-50/60 rounded-lg border border-rose-100 font-mono text-xs">
-          <div class="font-bold text-zinc-800">reportProcessor(...)</div>
+          <div class="font-bold text-zinc-800">orderFulfillment(...)</div>
           <div class="text-zinc-500 mt-1">8,200 statements (~92 KB bytecode)</div>
         </div>
       </div>
@@ -449,10 +449,10 @@ The mechanism is direct: split the Target AST method's top-level statements into
           <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">&lt; 23 KB Each</span>
         </div>
         <div class="text-[11px] font-mono text-emerald-900 bg-emerald-50/70 border border-emerald-100 rounded px-2.5 py-1.5 mb-2">
-          Shared fields via <strong>FieldCollector</strong>: <code>accountTotal</code>, <code>recordCount</code>
+          Shared fields via <strong>FieldCollector</strong>: <code>orderTotal</code>, <code>recordCount</code>
         </div>
         <div class="space-y-1 text-xs font-mono text-zinc-800 bg-zinc-50 border border-zinc-200/80 rounded-lg p-2.5">
-          <div><strong>reportProcessor()</strong> (1–2,050) &rarr; <code>Part1()</code></div>
+          <div><strong>orderFulfillment()</strong> (1–2,050) &rarr; <code>Part1()</code></div>
           <div><strong>private Part1()</strong> (2,051–4,100) &rarr; <code>Part2()</code></div>
           <div><strong>private Part2()</strong> (4,101–6,150) &rarr; <code>Part3()</code></div>
           <div><strong>private Part3()</strong> (6,151–8,200) &rarr; <span class="text-emerald-700">returns</span></div>
@@ -466,27 +466,27 @@ Slicing statements by count might sound risky at first glance: what if statement
 
 `LongClassSplitter` coordinates this in three steps:
 1. **Partitioning:** Slices `List<Statement>` into `topLevelParts` sublists.
-2. **Sequential Chaining:** The entry method keeps the first slice and ends with `this.reportProcessorPart1()`, chaining through each private part so external call sites do not change.
+2. **Sequential Chaining:** The entry method keeps the first slice and ends with `this.orderFulfillmentPart1()`, chaining through each private part so external call sites do not change.
 3. **Preserving State (`FieldCollector`):** Variables shared across slices are promoted to private class fields rather than passed through long argument lists:
 
 ```java
 // Generated Java (trimmed for brevity)
-public class ReportProcessor {
+public class OrderFulfillment {
 
     // Promoted by FieldCollector: shared across sliced methods instead of long parameter lists
-    private UnibasicValue accountTotal;
+    private UnibasicValue orderTotal;
     private UnibasicValue recordCount;
 
-    public void reportProcessor(UnibasicValue customerId) {
-        this.accountTotal = UnibasicValue.from(0);
+    public void orderFulfillment(UnibasicValue customerId) {
+        this.orderTotal = UnibasicValue.from(0);
         // Statements 1 to 2,050 execute here...
-        this.reportProcessorPart1(); // Chain cleanly into Part 1 (< 23 KB bytecode)
+        this.orderFulfillmentPart1(); // Chain cleanly into Part 1 (< 23 KB bytecode)
     }
 
-    private void reportProcessorPart1() {
+    private void orderFulfillmentPart1() {
         // Statements 2,051 to 4,100 read/write instance fields directly
-        this.accountTotal = this.accountTotal.add(UnibasicValue.from(100));
-        this.reportProcessorPart2();
+        this.orderTotal = this.orderTotal.add(UnibasicValue.from(100));
+        this.orderFulfillmentPart2();
     }
 }
 ```
@@ -506,8 +506,8 @@ During **Stage 7 (Emission)**, the transpiler reads each file's `"module"` from 
 ```java
 // Note: Code trimmed for brevity
 static Path packageDirectory(Path outputDirectory, String moduleName, String packageName) {
-    // ("output", "billing", "com.example.enterprise.finance.accounting")
-    //   -> output/billing/src/main/java/com/example/enterprise/finance/accounting
+    // ("output", "pricing", "com.example.enterprise.orders.pricing")
+    //   -> output/pricing/src/main/java/com/example/enterprise/orders/pricing
     return outputDirectory
             .resolve(moduleName)
             .resolve(Path.of("src", "main", "java"))
@@ -515,10 +515,10 @@ static Path packageDirectory(Path outputDirectory, String moduleName, String pac
 }
 ```
 
-For `ACCT.BAL` (mapped earlier to `"module": "billing"`), the transpiler emits directly to:
+For `ORD.DISC` (mapped earlier to `"module": "pricing"`), the transpiler emits directly to:
 
 ```
-output/billing/src/main/java/com/example/enterprise/finance/accounting/AccountBalanceCalculator.java
+output/pricing/src/main/java/com/example/enterprise/orders/pricing/OrderDiscountCalculator.java
 ```
 
 ### 2. What the Shell Does: `transpile`, `compile`, and `assemble`
@@ -533,20 +533,20 @@ The **`shell`** module exposes three CLI commands:
 Once `transpile` populates the module directories, `assemble` turns the output into a working multi-module Gradle build in four steps:
 
 1. **Run transpilation:** Writes all 14,000+ classes into `<module>/src/main/java/...` via `ModuleLayout`.
-2. **Identify module dependencies:** Scans emitted `.java` files for `import` declarations and `.newInstance()` calls, mapping both calling and target file paths to their module folders (for example, `GeneralLedgerService` under `finance/` calling `AccountBalanceCalculator` under `billing/` adds `:billing` to `finance`).
-3. **Fail fast on cycles:** Detects circular dependencies across modules (such as `billing` calling `finance` while `finance` calls `billing`) and aborts with a diagnostic report before writing Gradle files.
+2. **Identify module dependencies:** Scans emitted `.java` files for `import` declarations and `.newInstance()` calls, mapping both calling and target file paths to their module folders (for example, `OrderCheckoutService` under `checkout/` calling `OrderDiscountCalculator` under `pricing/` adds `:pricing` to `checkout`).
+3. **Fail fast on cycles:** Detects circular dependencies across modules (such as `pricing` calling `checkout` while `checkout` calls `pricing`) and aborts with a diagnostic report before writing Gradle files.
 4. **Emit Gradle build descriptors:** Writes the root `settings.gradle` and a `build.gradle` inside each module:
 
 ```groovy
-// finance/build.gradle
+// checkout/build.gradle
 plugins {
     id 'java-library'
 }
 
 dependencies {
     implementation project(':catalogue')         // Base module holding TranspiledClasses
-    implementation project(':billing')           // Discovered from AccountBalanceCalculator usage
-    implementation project(':core')
+    implementation project(':pricing')           // Discovered from OrderDiscountCalculator usage
+    implementation project(':inventory')
     implementation project(':transpiler-runtime')
 }
 ```
@@ -736,7 +736,6 @@ application {
     // String deduplication lets G1 share the underlying character arrays of equal strings:
     // inlined includes repeat the same names and literals across every program.
     applicationDefaultJvmArgs = [
-        '-XX:MaxRAMPercentage=75',
         '-XX:+UseStringDeduplication'
     ]
 }
