@@ -117,11 +117,10 @@ Both single-shape approaches fail quickly in real code:
   </div>
 </div>
 
-So we chose a different path. We defined **distinct Java shapes**, matched to each `GOTO` pattern:
+So we chose a different path. We defined **distinct Java shapes**, matched to each `GOTO` pattern. Some of them are:
 * A label jumping to itself becomes a `while (true)` loop with `continue;`.
 * A `GOTO` to the end of a loop becomes a Java `continue;`.
 * A forward skip inside a loop becomes a Java labelled block (`blockName: { ... break blockName; }`).
-* When a loop calls a helper label that uses `GOTO` to jump back into that outer loop, Java does not let the helper method run `continue;` on the enclosing loop. Instead, the helper throws a lightweight `UnibasicLoopLeave` signal (with no stack trace), and the outer loop catches it and runs `continue;` (`try { helper(); } catch (UnibasicLoopLeave e) { continue; }`).
 * A one-way `GOTO` to another label becomes a private method call followed by `return;`.
 * Labels that jump back and forth in cycles (and *only* those cycles) become **small, isolated state machines** (a scoped `while (true)` loop driven by a state variable that calls each label in the cycle until it finishes).
 
